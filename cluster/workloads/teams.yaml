@@ -1,0 +1,110 @@
+# Team A holds the only GPU. Teams B and C stay queued until that job finishes.
+# Each job starts suspended. Kueue clears that when the workload is admitted.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: train
+  namespace: team-a
+  labels:
+    kueue.x-k8s.io/queue-name: team-a
+spec:
+  suspend: true
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: train
+          image: pytorch/pytorch:2.6.0-cuda12.6-cudnn9-runtime
+          command: ["python", "-c"]
+          args:
+            - |
+              import time
+              import torch
+              device = torch.device("cuda")
+              print(torch.cuda.get_device_name(device), flush=True)
+              left = torch.randn(2048, 2048, device=device)
+              right = torch.randn(2048, 2048, device=device)
+              for step in range(24):
+                  left = left @ right
+                  torch.cuda.synchronize()
+                  print(f"team-a step {step}", flush=True)
+                  time.sleep(5)
+          resources:
+            requests:
+              cpu: "1"
+              memory: 4Gi
+            limits:
+              nvidia.com/gpu: "1"
+              memory: 8Gi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: train
+  namespace: team-b
+  labels:
+    kueue.x-k8s.io/queue-name: team-b
+spec:
+  suspend: true
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: train
+          image: pytorch/pytorch:2.6.0-cuda12.6-cudnn9-runtime
+          command: ["python", "-c"]
+          args:
+            - |
+              import time
+              import torch
+              print(torch.cuda.get_device_name(0), flush=True)
+              for step in range(6):
+                  torch.cuda.synchronize()
+                  print(f"team-b step {step}", flush=True)
+                  time.sleep(5)
+          resources:
+            requests:
+              cpu: "1"
+              memory: 4Gi
+            limits:
+              nvidia.com/gpu: "1"
+              memory: 8Gi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: train
+  namespace: team-c
+  labels:
+    kueue.x-k8s.io/queue-name: team-c
+spec:
+  suspend: true
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: train
+          image: pytorch/pytorch:2.6.0-cuda12.6-cudnn9-runtime
+          command: ["python", "-c"]
+          args:
+            - |
+              import time
+              import torch
+              print(torch.cuda.get_device_name(0), flush=True)
+              for step in range(6):
+                  torch.cuda.synchronize()
+                  print(f"team-c step {step}", flush=True)
+                  time.sleep(5)
+          resources:
+            requests:
+              cpu: "1"
+              memory: 4Gi
+            limits:
+              nvidia.com/gpu: "1"
+              memory: 8Gi

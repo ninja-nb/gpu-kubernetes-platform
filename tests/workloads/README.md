@@ -1,1 +1,1 @@
-Workload checks start in phase 6. There is nothing to run here yet.
+The queue and training-job manifests are checked by `tests/api/test_queues.py`. Those tests do not contact the cluster.

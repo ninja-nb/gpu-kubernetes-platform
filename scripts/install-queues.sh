@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Install Kueue and submit the three team jobs on the existing instance.
+# This does not launch or terminate an instance.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+if [[ -z "${SSH_IDENTITY:-}" ]]; then
+  echo "error: set SSH_IDENTITY to the private key registered with Lambda" >&2
+  exit 1
+fi
+if [[ ! -f "$SSH_IDENTITY" ]]; then
+  echo "error: SSH_IDENTITY is not a file: $SSH_IDENTITY" >&2
+  exit 1
+fi
+export TF_CLI_CONFIG_FILE="${TF_CLI_CONFIG_FILE:-${root}/terraform/dev.tfrc}"
+ip="$(terraform -chdir="${root}/terraform" output -raw public_ip)"
+if [[ -z "$ip" ]]; then
+  echo "error: terraform output public_ip is empty" >&2
+  exit 1
+fi
+kueue_version="$(awk -F= '$1=="KUEUE_VERSION" {print $2}' "${root}/cluster/versions.env")"
+if [[ -z "$kueue_version" ]]; then
+  echo "error: KUEUE_VERSION is missing from cluster/versions.env" >&2
+  exit 1
+fi
+echo "==> ${SSH_USER:-ubuntu}@${ip} installing Kueue ${kueue_version}"
+tar -C "${root}/cluster" -czf - kueue workloads | ssh \
+  -i "$SSH_IDENTITY" \
+  -o BatchMode=yes \
+  -o StrictHostKeyChecking=accept-new \
+  -o IdentitiesOnly=yes \
+  -o ConnectTimeout=20 \
+  "${SSH_USER:-ubuntu}@${ip}" \
+  "rm -rf /tmp/lambda-gpu-platform && mkdir -p /tmp/lambda-gpu-platform && tar -xzf - -C /tmp/lambda-gpu-platform && bash /tmp/lambda-gpu-platform/kueue/remote-install.sh ${kueue_version}"

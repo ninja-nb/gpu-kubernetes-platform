@@ -17,4 +17,6 @@ export KUBECONFIG="$PWD/cluster/kubeconfig"
 kubectl get nodes
 ```
 
-`scripts/validate.sh` requires `nvidia-smi`, a Ready node, and allocatable `nvidia.com/gpu`. Kueue and the training jobs are not in this directory yet.
+`scripts/validate.sh` requires `nvidia-smi`, a Ready node, and allocatable `nvidia.com/gpu`.
+
+`scripts/install-queues.sh` installs Kueue 0.21.0 and submits three PyTorch jobs. Team A has the only nominal GPU. Teams B and C borrow it when team A is idle, so only one job is admitted at a time.

@@ -14,7 +14,8 @@ This is not a highly available cluster. The first version is one GPU instance th
 | 3. Live apply, refresh, and destroy | Apply is supported. Destroy remains `terraform destroy` |
 | 4. K3s, API on localhost | `scripts/deploy.sh` installs it on the existing instance |
 | 5. GPU Operator, host driver | Same command. `driver.enabled` stays false |
-| 6–8. Kueue, PyTorch, monitoring, full automation | Not started |
+| 6. Kueue and PyTorch jobs | `scripts/install-queues.sh` gives team A the only GPU. Teams B and C borrow it when it is idle |
+| 7–8. Monitoring and full automation | Not started |
 
 `scripts/deploy.sh` installs K3s and the GPU Operator on the instance already in Terraform state. It does not launch a second instance. `scripts/destroy.sh` still refuses to terminate anything.
 
