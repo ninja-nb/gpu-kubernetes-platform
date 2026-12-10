@@ -1,0 +1,12 @@
+# Lambda's image already has the NVIDIA driver. Leave it in place.
+# The toolkit still installs so K3s' containerd can see the GPU.
+driver:
+  enabled: false
+toolkit:
+  env:
+    - name: CONTAINERD_CONFIG
+      value: /var/lib/rancher/k3s/agent/etc/containerd/config.toml
+    - name: CONTAINERD_SOCKET
+      value: /run/k3s/containerd/containerd.sock
+    - name: RUNTIME_CONFIG_SOURCE
+      value: command,file

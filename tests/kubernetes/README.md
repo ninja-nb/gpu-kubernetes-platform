@@ -1,0 +1,1 @@
+The cluster installer tests live in `tests/api/test_bootstrap.py` so the existing pytest path collects them. They use a fake SSH runner and do not contact the instance.

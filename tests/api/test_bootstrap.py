@@ -1,0 +1,120 @@
+from pathlib import Path
+
+import pytest
+
+import bootstrap
+from bootstrap import ClusterError, Host
+
+ROOT = Path(__file__).resolve().parents[2]
+KUBECONFIG = """apiVersion: v1
+clusters:
+- cluster:
+    certificate-authority-data: YWJj
+    server: https://147.224.42.231:6443
+  name: default
+contexts: []
+current-context: default
+"""
+
+
+def test_versions_are_pinned():
+    versions = bootstrap.load_versions()
+    assert versions["K3S_VERSION"] == "v1.37.3+k3s1"
+    assert versions["HELM_VERSION"] == "v3.19.4"
+    assert versions["GPU_OPERATOR_VERSION"] == "v26.7.3"
+
+
+def test_k3s_api_binds_to_localhost_only():
+    config = bootstrap.k3s_config_text()
+    bootstrap.assert_api_is_local(config)
+    assert 'tls-san:\n  - "127.0.0.1"' in config
+    assert "traefik" in config
+    assert "servicelb" in config
+
+
+def test_public_bind_is_rejected():
+    with pytest.raises(ClusterError):
+        bootstrap.assert_api_is_local('bind-address: "0.0.0.0"\n')
+
+
+def test_rewrite_kubeconfig_points_at_the_tunnel():
+    rewritten = bootstrap.rewrite_kubeconfig(KUBECONFIG)
+    assert "server: https://127.0.0.1:6443" in rewritten
+    assert "147.224.42.231" not in rewritten
+    assert "certificate-authority-data: YWJj" in rewritten
+
+
+def test_rewrite_kubeconfig_rejects_an_empty_file():
+    with pytest.raises(ClusterError):
+        bootstrap.rewrite_kubeconfig("   ")
+
+
+def test_gpu_operator_values_keep_the_host_driver():
+    values = (ROOT / "cluster/gpu-operator/values.yaml").read_text(encoding="utf-8")
+    script = bootstrap.upload_values_script(values)
+    assert "enabled: false" in script
+    assert "/run/k3s/containerd/containerd.sock" in script
+    with pytest.raises(ClusterError):
+        bootstrap.upload_values_script("driver:\n  enabled: true\n")
+
+
+def test_ssh_argv_does_not_prompt_and_uses_the_identity():
+    argv = bootstrap.ssh_argv(Host("203.0.113.10", "ubuntu", "/keys/id"))
+    assert argv[:4] == ["ssh", "-i", "/keys/id", "-o"]
+    assert "BatchMode=yes" in argv
+    assert "IdentitiesOnly=yes" in argv
+    assert argv[-4:] == ["ubuntu@203.0.113.10", "bash", "-s", "--"]
+
+
+class FakeRunner:
+    def __init__(self) -> None:
+        self.calls: list[tuple[list[str], str | None]] = []
+
+    def __call__(self, argv: list[str], script: str | None, timeout: float) -> str:
+        self.calls.append((argv, script))
+        text = script or ""
+        if text.startswith("nvidia-smi -L"):
+            return "GPU 0: NVIDIA A10\n"
+        if "get.k3s.io" in text:
+            assert argv[-1] == "v1.37.3+k3s1"
+            return "node Ready\n"
+        if "GPU_OPERATOR_VALUES" in text:
+            assert "enabled: false" in text
+            return ""
+        if "helm upgrade --install gpu-operator" in text:
+            assert argv[-3:] == ["/tmp/gpu-operator-values.yaml", "v3.19.4", "v26.7.3"]
+            return "deployed\n"
+        if "k3s.yaml" in text:
+            return KUBECONFIG
+        raise AssertionError(text)
+
+
+def test_install_checks_the_gpu_before_k3s_and_writes_a_local_kubeconfig(tmp_path: Path):
+    runner = FakeRunner()
+    destination = tmp_path / "kubeconfig"
+    bootstrap.install(Host("203.0.113.10", "ubuntu", "/keys/id"), runner, destination)
+    assert [call[1].splitlines()[0] for call in runner.calls] == [
+        "nvidia-smi -L",
+        "#!/usr/bin/env bash",
+        "cat > /tmp/gpu-operator-values.yaml <<'GPU_OPERATOR_VALUES'",
+        "#!/usr/bin/env bash",
+        "sudo cat /etc/rancher/k3s/k3s.yaml",
+    ]
+    written = destination.read_text(encoding="utf-8")
+    assert "server: https://127.0.0.1:6443" in written
+    assert destination.stat().st_mode & 0o777 == 0o600
+
+
+def test_install_stops_when_nvidia_smi_lists_no_gpu(tmp_path: Path):
+    def runner(argv: list[str], script: str | None, timeout: float) -> str:
+        return "no devices\n"
+
+    with pytest.raises(ClusterError, match="did not list a GPU"):
+        bootstrap.install(Host("203.0.113.10", "ubuntu", "/keys/id"), runner, tmp_path / "kubeconfig")
+
+
+def test_validate_requires_a_ready_node_and_a_gpu():
+    report = "nvidia_smi=ok\nnode_ready=true\ngpu_allocatable=1\n"
+    bootstrap.validate_report_ok(bootstrap.parse_validate_report(report))
+    with pytest.raises(ClusterError, match="allocatable"):
+        bootstrap.validate_report_ok({"nvidia_smi": "ok", "node_ready": "true", "gpu_allocatable": "0"})

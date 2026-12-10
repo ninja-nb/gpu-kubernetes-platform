@@ -1,0 +1,17 @@
+#cloud-config
+# Host preparation only. The cluster is installed later over SSH after nvidia-smi
+# succeeds. This file does not install a container engine and does not open
+# the Kubernetes API port.
+package_update: true
+packages:
+  - ca-certificates
+  - curl
+  - jq
+write_files:
+  - path: /var/lib/lambda-gpu-platform/cloud-init-complete
+    permissions: "0644"
+    content: |
+      cloud-init-complete
+runcmd:
+  - mkdir -p /var/lib/lambda-gpu-platform
+  - date -u +%Y-%m-%dT%H:%M:%SZ > /var/lib/lambda-gpu-platform/cloud-init-stamp
