@@ -66,7 +66,7 @@ That command is billed-side cleanup. It is not part of the test suite.
 
 ## Cluster on the instance that is already running
 
-`scripts/deploy.sh` does not create an instance. It SSHes to `terraform output public_ip`, checks `nvidia-smi`, installs K3s bound to `127.0.0.1`, and installs the GPU Operator with the host driver left in place.
+`scripts/deploy.sh` does not create an instance. It SSHes to `terraform output public_ip`, checks `nvidia-smi`, installs K3s, firewalls port 6443, and installs the GPU Operator with the host driver left in place.
 
 ```bash
 export SSH_IDENTITY="$HOME/.ssh/id_ed25519_github_signing"

@@ -40,7 +40,7 @@ tests/api/                          mocked API and cluster install tests
 tests/terraform/run.sh              mocked Go tests
 ```
 
-Kueue, workloads, and monitoring are later phases. The Kubernetes API is installed on `127.0.0.1` and reached through an SSH tunnel.
+Kueue, workloads, and monitoring are later phases. kubectl reaches the API through an SSH tunnel. Port 6443 is firewalled against the public internet.
 
 ## Cost
 

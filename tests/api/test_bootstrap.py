@@ -24,17 +24,18 @@ def test_versions_are_pinned():
     assert versions["GPU_OPERATOR_VERSION"] == "v26.7.3"
 
 
-def test_k3s_api_binds_to_localhost_only():
+def test_k3s_api_stays_reachable_by_pods_and_blocks_public_6443():
     config = bootstrap.k3s_config_text()
     bootstrap.assert_api_is_local(config)
     assert 'tls-san:\n  - "127.0.0.1"' in config
+    assert "bind-address" not in config
     assert "traefik" in config
     assert "servicelb" in config
 
 
-def test_public_bind_is_rejected():
+def test_localhost_bind_is_rejected():
     with pytest.raises(ClusterError):
-        bootstrap.assert_api_is_local('bind-address: "0.0.0.0"\n')
+        bootstrap.assert_api_is_local('bind-address: "127.0.0.1"\n')
 
 
 def test_rewrite_kubeconfig_points_at_the_tunnel():
@@ -56,6 +57,16 @@ def test_gpu_operator_values_keep_the_host_driver():
     assert "/run/k3s/containerd/containerd.sock" in script
     with pytest.raises(ClusterError):
         bootstrap.upload_values_script("driver:\n  enabled: true\n")
+
+
+def test_cli_accepts_host_and_identity_after_the_subcommand():
+    args = bootstrap.build_parser().parse_args(
+        ["install", "--host", "203.0.113.10", "--identity", "/keys/id"]
+    )
+    assert args.command == "install"
+    assert args.host == "203.0.113.10"
+    assert args.user == "ubuntu"
+    assert args.identity == "/keys/id"
 
 
 def test_ssh_argv_does_not_prompt_and_uses_the_identity():
@@ -87,6 +98,17 @@ class FakeRunner:
         if "k3s.yaml" in text:
             return KUBECONFIG
         raise AssertionError(text)
+
+
+def test_install_logs_each_step(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    bootstrap.install(Host("203.0.113.10", "ubuntu", "/keys/id"), FakeRunner(), tmp_path / "kubeconfig")
+    err = capsys.readouterr().err
+    assert "==> ubuntu@203.0.113.10 checking GPU" in err
+    assert "==> installing K3s v1.37.3+k3s1" in err
+    assert "==> uploading GPU Operator values" in err
+    assert "==> installing GPU Operator v26.7.3" in err
+    assert f"==> writing kubeconfig {tmp_path / 'kubeconfig'}" in err
+    assert "finished in" in err
 
 
 def test_install_checks_the_gpu_before_k3s_and_writes_a_local_kubeconfig(tmp_path: Path):

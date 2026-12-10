@@ -1,8 +1,9 @@
 """Install K3s and the GPU Operator on an existing Lambda instance.
 
 Terraform owns launch and terminate. This module only SSHes to an instance
-that is already active. The Kubernetes API binds to 127.0.0.1. kubectl uses
-an SSH tunnel. Nothing here calls the Lambda API.
+that is already active. kubectl uses an SSH tunnel to 127.0.0.1. The API
+listens on the node so pods can reach it, and port 6443 is firewalled against
+other sources. Nothing here calls the Lambda API.
 """
 
 from __future__ import annotations
@@ -11,6 +12,8 @@ import argparse
 import re
 import subprocess
 import sys
+import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Mapping
@@ -85,10 +88,13 @@ def k3s_config_text() -> str:
 
 
 def assert_api_is_local(config: str) -> None:
-    if 'bind-address: "127.0.0.1"' not in config:
-        raise ClusterError("k3s must bind the API to 127.0.0.1")
-    if "0.0.0.0" in config:
-        raise ClusterError("k3s config must not bind the API on all interfaces")
+    if "bind-address:" in config:
+        raise ClusterError("k3s bind-address must stay unset so pods can reach the API service")
+    if "127.0.0.1" not in config:
+        raise ClusterError("k3s certificate must include 127.0.0.1 for the SSH tunnel")
+    script = K3S_INSTALL.read_text(encoding="utf-8")
+    if "--dport 6443" not in script or "-j DROP" not in script:
+        raise ClusterError("public access to the Kubernetes API port must be dropped")
 
 
 def rewrite_kubeconfig(raw: str, server: str = API_SERVER) -> str:
@@ -122,25 +128,60 @@ def upload_values_script(content: str) -> str:
     )
 
 
+def log(message: str) -> None:
+    print(message, file=sys.stderr, flush=True)
+
+
 def subprocess_runner(argv: list[str], script: str | None, timeout: float) -> str:
+    process = subprocess.Popen(
+        argv,
+        stdin=subprocess.PIPE if script is not None else None,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    chunks: list[str] = []
+
+    def read_output() -> None:
+        assert process.stdout is not None
+        for raw in process.stdout:
+            text = raw.decode("utf-8", "replace")
+            sys.stderr.write(text)
+            sys.stderr.flush()
+            chunks.append(text)
+
+    reader = threading.Thread(target=read_output)
+    reader.start()
+    if script is not None and process.stdin is not None:
+        process.stdin.write(script.encode("utf-8"))
+        process.stdin.close()
     try:
-        completed = subprocess.run(
-            argv,
-            input=None if script is None else script.encode("utf-8"),
-            capture_output=True,
-            timeout=timeout,
-            check=False,
-        )
+        code = process.wait(timeout=timeout)
     except subprocess.TimeoutExpired as exc:
+        process.kill()
+        reader.join(timeout=5)
         raise ClusterError(f"timed out after {timeout:.0f}s: {' '.join(argv[:3])}") from exc
-    if completed.returncode != 0:
-        detail = (completed.stderr or completed.stdout).decode("utf-8", "replace").strip()
-        raise ClusterError(detail or f"command exited {completed.returncode}")
-    return completed.stdout.decode("utf-8", "replace")
+    reader.join(timeout=5)
+    output = "".join(chunks)
+    if code != 0:
+        detail = output.strip()
+        raise ClusterError(detail or f"command exited {code}")
+    return output
 
 
 def _run(runner: Runner, host: Host, script: str, timeout: float, extra: tuple[str, ...] = ()) -> str:
     return runner([*ssh_argv(host), *extra], script, timeout)
+
+
+def _step(host: Host, name: str, action: Callable[[], str]) -> str:
+    log(f"==> {host.user}@{host.host} {name}")
+    started = time.monotonic()
+    try:
+        result = action()
+    except ClusterError:
+        log(f"==> {name} failed after {time.monotonic() - started:.0f}s")
+        raise
+    log(f"==> {name} finished in {time.monotonic() - started:.0f}s")
+    return result
 
 
 def install(host: Host, runner: Runner, kubeconfig_path: Path, versions: Mapping[str, str] | None = None) -> str:
@@ -148,24 +189,41 @@ def install(host: Host, runner: Runner, kubeconfig_path: Path, versions: Mapping
     config = k3s_config_text()
     assert_api_is_local(config)
     values = GPU_VALUES.read_text(encoding="utf-8")
-    probe = _run(runner, host, "nvidia-smi -L\n", 60)
-    if "GPU" not in probe:
-        raise ClusterError("nvidia-smi did not list a GPU")
-    _run(runner, host, K3S_INSTALL.read_text(encoding="utf-8"), 600, (pins["K3S_VERSION"],))
-    _run(runner, host, upload_values_script(values), 30)
-    _run(
-        runner,
+
+    def check_gpu() -> str:
+        probe = _run(runner, host, "nvidia-smi -L\n", 60)
+        if "GPU" not in probe:
+            raise ClusterError(f"nvidia-smi did not list a GPU: {probe.strip()}")
+        return probe
+
+    _step(host, "checking GPU", check_gpu)
+    _step(
         host,
-        GPU_INSTALL.read_text(encoding="utf-8"),
-        1200,
-        (REMOTE_VALUES, pins["HELM_VERSION"], pins["GPU_OPERATOR_VERSION"]),
+        f"installing K3s {pins['K3S_VERSION']}",
+        lambda: _run(runner, host, K3S_INSTALL.read_text(encoding="utf-8"), 600, (pins["K3S_VERSION"],)),
     )
-    raw = _run(runner, host, "sudo cat /etc/rancher/k3s/k3s.yaml\n", 30)
-    kubeconfig = rewrite_kubeconfig(raw)
-    kubeconfig_path.parent.mkdir(parents=True, exist_ok=True)
-    kubeconfig_path.write_text(kubeconfig, encoding="utf-8")
-    kubeconfig_path.chmod(0o600)
-    return kubeconfig
+    _step(host, "uploading GPU Operator values", lambda: _run(runner, host, upload_values_script(values), 30))
+    _step(
+        host,
+        f"installing GPU Operator {pins['GPU_OPERATOR_VERSION']}",
+        lambda: _run(
+            runner,
+            host,
+            GPU_INSTALL.read_text(encoding="utf-8"),
+            1200,
+            (REMOTE_VALUES, pins["HELM_VERSION"], pins["GPU_OPERATOR_VERSION"]),
+        ),
+    )
+
+    def write_kubeconfig() -> str:
+        raw = _run(runner, host, "sudo cat /etc/rancher/k3s/k3s.yaml\n", 30)
+        kubeconfig = rewrite_kubeconfig(raw)
+        kubeconfig_path.parent.mkdir(parents=True, exist_ok=True)
+        kubeconfig_path.write_text(kubeconfig, encoding="utf-8")
+        kubeconfig_path.chmod(0o600)
+        return kubeconfig
+
+    return _step(host, f"writing kubeconfig {kubeconfig_path}", write_kubeconfig)
 
 
 def parse_validate_report(report: str) -> dict[str, str]:
@@ -232,16 +290,26 @@ def _host_from_args(args: argparse.Namespace) -> Host:
     return Host(host=args.host, user=args.user, identity=str(identity))
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--host", required=True)
+    common.add_argument("--user", default="ubuntu")
+    common.add_argument("--identity", required=True)
     parser = argparse.ArgumentParser(description="Install K3s and the GPU Operator over SSH. Does not launch instances.")
-    parser.add_argument("--host", required=True)
-    parser.add_argument("--user", default="ubuntu")
-    parser.add_argument("--identity", required=True)
     sub = parser.add_subparsers(dest="command", required=True)
-    install_parser = sub.add_parser("install", help="Install K3s and the GPU Operator on an existing instance")
+    install_parser = sub.add_parser(
+        "install",
+        parents=[common],
+        help="Install K3s and the GPU Operator on an existing instance",
+    )
     install_parser.add_argument("--kubeconfig", default=str(DEFAULT_KUBECONFIG))
-    sub.add_parser("status", help="Show the GPU and the K3s node")
-    sub.add_parser("validate", help="Require nvidia-smi, a Ready node, and nvidia.com/gpu")
+    sub.add_parser("status", parents=[common], help="Show the GPU and the K3s node")
+    sub.add_parser("validate", parents=[common], help="Require nvidia-smi, a Ready node, and nvidia.com/gpu")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv)
     try:
         host = _host_from_args(args)
@@ -255,8 +323,10 @@ def main(argv: list[str] | None = None) -> int:
                 f"{host.identity} -L 6443:127.0.0.1:6443 {host.user}@{host.host}"
             )
         elif args.command == "status":
+            log(f"==> {host.user}@{host.host} reading GPU and node status")
             sys.stdout.write(status_text(host, subprocess_runner))
         elif args.command == "validate":
+            log(f"==> {host.user}@{host.host} validating cluster")
             fields = validate(host, subprocess_runner)
             print(
                 f"nvidia_smi={fields['nvidia_smi']} node_ready={fields['node_ready']} "
