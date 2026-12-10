@@ -26,5 +26,9 @@ provider_installation {
 }
 EOF
 
+# The binary hash changes on every build. The lock file is gitignored and
+# only records that hash, so drop it and let the next terraform init rewrite it.
+rm -f "${terraform_dir}/.terraform.lock.hcl"
+
 echo "Built ${dest}/terraform-provider-lambda_v${version}"
 echo "export TF_CLI_CONFIG_FILE=${terraform_dir}/dev.tfrc"

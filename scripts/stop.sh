@@ -25,12 +25,25 @@ echo "  4. terraform destroy -auto-approve (terminate the instance and remove it
 echo "  5. Remove cluster/kubeconfig (the next up.sh writes a new one)"
 echo
 
-export TF_CLI_CONFIG_FILE="${TF_CLI_CONFIG_FILE:-${root}/terraform/dev.tfrc}"
+config="${root}/terraform/dev.tfrc"
+if [[ -n "${TF_CLI_CONFIG_FILE:-}" && "${TF_CLI_CONFIG_FILE}" != "${config}" && ! -f "${TF_CLI_CONFIG_FILE}" ]]; then
+  echo "TF_CLI_CONFIG_FILE does not exist: ${TF_CLI_CONFIG_FILE}" >&2
+  echo "Using ${config}" >&2
+  unset TF_CLI_CONFIG_FILE
+fi
+export TF_CLI_CONFIG_FILE="${TF_CLI_CONFIG_FILE:-${config}}"
 echo "==> Step 1/5: Build the local Terraform provider if needed"
 if [[ ! -f "$TF_CLI_CONFIG_FILE" ]]; then
   "${root}/terraform/provider/install-local.sh"
 else
   echo "Provider config already exists: ${TF_CLI_CONFIG_FILE}"
+fi
+
+lock="${root}/terraform/.terraform.lock.hcl"
+provider_bin="$(find "${root}/terraform/provider/mirror" -type f -name 'terraform-provider-lambda_v*' -print -quit)"
+if [[ -n "${provider_bin}" && -f "${lock}" && "${provider_bin}" -nt "${lock}" ]]; then
+  echo "Local provider is newer than ${lock}. Removing the lock so init records the new checksum."
+  rm -f "${lock}"
 fi
 
 echo "==> Step 2/5: terraform init"
