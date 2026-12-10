@@ -4,6 +4,26 @@ A single-node GPU Kubernetes platform on [Lambda Cloud](https://docs.lambda.com/
 
 Teams contend for scarce GPUs. Launching the machine is the small part. The useful part is launching it once (a retry must not start a second billed GPU), exposing that GPU to Kubernetes, and deciding which team's job runs when only one GPU is free.
 
+```mermaid
+flowchart LR
+  tf[Terraform] --> gpu[One Lambda GPU]
+  gpu --> k8s[K3s and NVIDIA GPU Operator]
+  k8s --> kueue[Kueue]
+  kueue --> run[Team A runs]
+  kueue --> wait[Teams B and C wait]
+```
+
+```mermaid
+flowchart TB
+  gpu[1 physical GPU]
+  a[Team A admitted]
+  b[Team B queued]
+  c[Team C queued]
+  gpu --> a
+  gpu -.-> b
+  gpu -.-> c
+```
+
 ## What it does
 
 One command, `scripts/up.sh`, does the following. `scripts/stop.sh` terminates the instance. Shutting down the guest does not stop Lambda billing.
