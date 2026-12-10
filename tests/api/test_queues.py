@@ -1,3 +1,4 @@
+import importlib.util
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,6 +25,21 @@ def test_each_team_job_asks_kueue_for_one_gpu():
 
 def test_unlabeled_jobs_are_not_queued():
     assert "manageJobsWithoutQueueName: false" in VALUES
+
+
+def test_loader_resubmits_one_job_and_leaves_the_others_suspended_as_kueue_left_them():
+    loader = (ROOT / "cluster/kueue/keep-loaded.sh").read_text(encoding="utf-8")
+    assert 'apply -f "$jobs"' not in loader
+    assert "one_job.py" in loader
+    assert "the other teams wait until it finishes" in loader
+    spec = importlib.util.spec_from_file_location("one_job", ROOT / "cluster/kueue/one_job.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    document = module.job_document(JOBS, "team-b")
+    assert "namespace: team-b\n" in document
+    assert "namespace: team-a" not in document
+    assert "namespace: team-c" not in document
+    assert document.count("suspend: true") == 1
 
 
 def test_jobs_load_guest_agent_charts():
