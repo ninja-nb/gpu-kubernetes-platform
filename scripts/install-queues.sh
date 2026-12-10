@@ -23,12 +23,17 @@ if [[ -z "$kueue_version" ]]; then
   echo "error: KUEUE_VERSION is missing from cluster/versions.env" >&2
   exit 1
 fi
-echo "==> ${SSH_USER:-ubuntu}@${ip} installing Kueue ${kueue_version}"
-tar -C "${root}/cluster" -czf - kueue workloads | ssh \
-  -i "$SSH_IDENTITY" \
-  -o BatchMode=yes \
-  -o StrictHostKeyChecking=accept-new \
-  -o IdentitiesOnly=yes \
-  -o ConnectTimeout=20 \
-  "${SSH_USER:-ubuntu}@${ip}" \
+remote="${SSH_USER:-ubuntu}@${ip}"
+ssh_opts=(
+  -i "$SSH_IDENTITY"
+  -o BatchMode=yes
+  -o StrictHostKeyChecking=accept-new
+  -o IdentitiesOnly=yes
+  -o ConnectTimeout=20
+)
+echo "==> ${remote} installing Kueue ${kueue_version}"
+tar -C "${root}/cluster" -czf - kueue workloads | ssh "${ssh_opts[@]}" "$remote" \
   "rm -rf /tmp/lambda-gpu-platform && mkdir -p /tmp/lambda-gpu-platform && tar -xzf - -C /tmp/lambda-gpu-platform && bash /tmp/lambda-gpu-platform/kueue/remote-install.sh ${kueue_version}"
+echo "==> ${remote} starting continuous queue load"
+tar -C "${root}/cluster" -czf - kueue workloads | ssh "${ssh_opts[@]}" "$remote" \
+  "cat > /tmp/lambda-gpu-platform-load.tgz && sudo rm -rf /var/lib/lambda-gpu-platform && sudo mkdir -p /var/lib/lambda-gpu-platform && sudo tar -xzf /tmp/lambda-gpu-platform-load.tgz -C /var/lib/lambda-gpu-platform && sudo bash /var/lib/lambda-gpu-platform/kueue/keep-loaded.sh --start"
