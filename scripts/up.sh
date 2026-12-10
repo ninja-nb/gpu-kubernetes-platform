@@ -97,18 +97,23 @@ echo "==> Step 6/6: install-queues.sh — install Kueue and keep the three team 
 "${root}/scripts/install-queues.sh"
 
 ip="$(terraform -chdir="${root}/terraform" output -raw public_ip)"
-echo "==> forwarding the queue page to http://127.0.0.1:9411"
-if curl -sf -m 2 -o /dev/null "http://127.0.0.1:9411/"; then
-  echo "http://127.0.0.1:9411 is already open"
-else
+echo "==> forwarding the queue page to http://127.0.0.1:9411 and the API to https://127.0.0.1:6443"
+forward_port() {
+  local port="$1"
+  if nc -z -G 2 127.0.0.1 "${port}" >/dev/null 2>&1; then
+    echo "127.0.0.1:${port} is already open"
+    return
+  fi
   ssh -i "$SSH_IDENTITY" -f -N \
-    -L "9411:127.0.0.1:9411" \
+    -L "${port}:127.0.0.1:${port}" \
     -o BatchMode=yes \
     -o ExitOnForwardFailure=yes \
     -o StrictHostKeyChecking=accept-new \
     -o IdentitiesOnly=yes \
     "${SSH_USER:-ubuntu}@${ip}"
-fi
+}
+forward_port 9411
+forward_port 6443
 price="$(terraform -chdir="${root}/terraform" output -raw price_cents_per_hour 2>/dev/null || true)"
 echo
 echo "THIS INSTANCE IS BILLING NOW."
