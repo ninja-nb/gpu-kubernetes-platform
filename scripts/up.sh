@@ -78,9 +78,12 @@ if [[ -n "$price" && "$price" != "null" ]]; then
 fi
 echo
 echo "QUEUE DETAILS"
+echo "Open this address to see who is admitted and who is waiting. It refreshes every 5 seconds:"
+echo "  http://${ip}:9411"
+echo
 echo "One GPU job runs at a time. The other two teams stay queued. Finished jobs are submitted again, so the queues stay loaded."
 echo
-echo "Who is admitted and who is waiting (refreshed on the instance every 20s):"
+echo "The same view over SSH:"
 echo "  ssh -i \"${SSH_IDENTITY}\" ${SSH_USER:-ubuntu}@${ip}"
 echo "  sudo k3s kubectl get clusterqueues"
 echo "  sudo k3s kubectl get workloads,jobs -A"

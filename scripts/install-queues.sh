@@ -37,3 +37,4 @@ tar -C "${root}/cluster" -czf - kueue workloads | ssh "${ssh_opts[@]}" "$remote"
 echo "==> ${remote} starting continuous queue load"
 tar -C "${root}/cluster" -czf - kueue workloads | ssh "${ssh_opts[@]}" "$remote" \
   "cat > /tmp/lambda-gpu-platform-load.tgz && sudo rm -rf /var/lib/lambda-gpu-platform && sudo mkdir -p /var/lib/lambda-gpu-platform && sudo tar -xzf /tmp/lambda-gpu-platform-load.tgz -C /var/lib/lambda-gpu-platform && sudo bash /var/lib/lambda-gpu-platform/kueue/keep-loaded.sh --start"
+echo "Queue information: http://${ip}:9411"
