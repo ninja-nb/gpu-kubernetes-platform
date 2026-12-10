@@ -48,6 +48,8 @@ def test_jobs_load_guest_agent_charts():
     assert JOBS.count("left @ right") == 6
     assert JOBS.count("bytearray(host_mib * 1024 * 1024)") == 3
     assert JOBS.count("https://speed.cloudflare.com/__down?bytes=25000000") == 3
+    assert "daemon=True" not in JOBS
+    assert JOBS.count("worker.join()") == 3
     assert JOBS.count('cpu: "8"') == 6
     assert "nominalQuota: 8\n" in QUOTAS
     assert QUOTAS.count("borrowingLimit: 8\n") == 2

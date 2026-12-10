@@ -60,10 +60,13 @@ spec:
               ram = bytearray(host_mib * 1024 * 1024)
               for offset in range(0, len(ram), 4096):
                   ram[offset] = 1
+              workers = []
               for _ in range(cpu_threads):
-                  threading.Thread(target=burn_cpu, daemon=True).start()
+                  workers.append(threading.Thread(target=burn_cpu))
               for _ in range(2):
-                  threading.Thread(target=burn_net, daemon=True).start()
+                  workers.append(threading.Thread(target=burn_net))
+              for worker in workers:
+                  worker.start()
 
               device = torch.device("cuda")
               print(torch.cuda.get_device_name(device), flush=True)
@@ -86,6 +89,8 @@ spec:
                   step += 1
               torch.cuda.synchronize()
               stop.set()
+              for worker in workers:
+                  worker.join()
               print(f"{team} done steps={step} hold={hold.nbytes}", flush=True)
           resources:
             requests:
@@ -151,10 +156,13 @@ spec:
               ram = bytearray(host_mib * 1024 * 1024)
               for offset in range(0, len(ram), 4096):
                   ram[offset] = 1
+              workers = []
               for _ in range(cpu_threads):
-                  threading.Thread(target=burn_cpu, daemon=True).start()
+                  workers.append(threading.Thread(target=burn_cpu))
               for _ in range(2):
-                  threading.Thread(target=burn_net, daemon=True).start()
+                  workers.append(threading.Thread(target=burn_net))
+              for worker in workers:
+                  worker.start()
 
               device = torch.device("cuda")
               print(torch.cuda.get_device_name(device), flush=True)
@@ -177,6 +185,8 @@ spec:
                   step += 1
               torch.cuda.synchronize()
               stop.set()
+              for worker in workers:
+                  worker.join()
               print(f"{team} done steps={step} hold={hold.nbytes}", flush=True)
           resources:
             requests:
@@ -242,10 +252,13 @@ spec:
               ram = bytearray(host_mib * 1024 * 1024)
               for offset in range(0, len(ram), 4096):
                   ram[offset] = 1
+              workers = []
               for _ in range(cpu_threads):
-                  threading.Thread(target=burn_cpu, daemon=True).start()
+                  workers.append(threading.Thread(target=burn_cpu))
               for _ in range(2):
-                  threading.Thread(target=burn_net, daemon=True).start()
+                  workers.append(threading.Thread(target=burn_net))
+              for worker in workers:
+                  worker.start()
 
               device = torch.device("cuda")
               print(torch.cuda.get_device_name(device), flush=True)
@@ -268,6 +281,8 @@ spec:
                   step += 1
               torch.cuda.synchronize()
               stop.set()
+              for worker in workers:
+                  worker.join()
               print(f"{team} done steps={step} hold={hold.nbytes}", flush=True)
           resources:
             requests:
