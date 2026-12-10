@@ -33,9 +33,9 @@ spec:
             - name: nvidia.com/gpu
               nominalQuota: 1
             - name: cpu
-              nominalQuota: 4
+              nominalQuota: 8
             - name: memory
-              nominalQuota: 16Gi
+              nominalQuota: 48Gi
 ---
 apiVersion: kueue.x-k8s.io/v1beta2
 kind: ClusterQueue
@@ -54,10 +54,10 @@ spec:
               borrowingLimit: 1
             - name: cpu
               nominalQuota: 0
-              borrowingLimit: 2
+              borrowingLimit: 8
             - name: memory
               nominalQuota: 0
-              borrowingLimit: 8Gi
+              borrowingLimit: 48Gi
 ---
 apiVersion: kueue.x-k8s.io/v1beta2
 kind: ClusterQueue
@@ -76,10 +76,10 @@ spec:
               borrowingLimit: 1
             - name: cpu
               nominalQuota: 0
-              borrowingLimit: 2
+              borrowingLimit: 8
             - name: memory
               nominalQuota: 0
-              borrowingLimit: 8Gi
+              borrowingLimit: 48Gi
 ---
 apiVersion: kueue.x-k8s.io/v1beta2
 kind: LocalQueue

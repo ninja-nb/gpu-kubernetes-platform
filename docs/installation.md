@@ -54,7 +54,7 @@ Leave `confirm_paid_instance = false`. With that value, plan and apply stop befo
 
 ## What apply will do later
 
-`terraform apply` with `confirm_paid_instance = true` launches one billed instance, waits until status is `active` and a public IP is present, and stores the instance id. `terraform refresh` reads that id. `terraform destroy` posts that id to `/instance-operations/terminate` and waits until the status is `terminated` or the instance is gone.
+`terraform apply` with `confirm_paid_instance = true` launches one billed instance, waits until status is `active` and a public IP is present, and stores the instance id. First boot runs `provisioning/cloud-init.yaml`, which installs the [Lambda guest agent](https://docs.lambda.com/public-cloud/guest-agent/) and requires `lambda-guest-agent.service` to be active. Changing that file changes `user_data`, and the provider replaces the instance. `terraform refresh` reads that id. `terraform destroy` posts that id to `/instance-operations/terminate` and waits until the status is `terminated` or the instance is gone.
 
 Do not run apply, launch, or terminate until you explicitly decide to pay for one instance. A failed create from this provider terminates the instance it just launched when that instance does not become ready. If termination itself fails, the error includes the instance id so it can be terminated from the Lambda dashboard or with:
 

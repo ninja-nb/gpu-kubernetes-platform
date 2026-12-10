@@ -1,7 +1,9 @@
 #cloud-config
 # Host preparation only. The cluster is installed later over SSH after nvidia-smi
 # succeeds. This file does not install a container engine and does not open
-# the Kubernetes API port.
+# the Kubernetes API port. It does install the Lambda guest agent so GPU metrics
+# are reported to the Lambda Cloud console. See
+# https://docs.lambda.com/public-cloud/guest-agent/
 package_update: true
 packages:
   - ca-certificates
@@ -15,3 +17,5 @@ write_files:
 runcmd:
   - mkdir -p /var/lib/lambda-gpu-platform
   - date -u +%Y-%m-%dT%H:%M:%SZ > /var/lib/lambda-gpu-platform/cloud-init-stamp
+  - curl -fsSL https://lambdalabs-guest-agent.s3.us-west-2.amazonaws.com/scripts/install.sh | bash
+  - systemctl is-active --quiet lambda-guest-agent.service

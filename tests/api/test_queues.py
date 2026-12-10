@@ -24,3 +24,16 @@ def test_each_team_job_asks_kueue_for_one_gpu():
 
 def test_unlabeled_jobs_are_not_queued():
     assert "manageJobsWithoutQueueName: false" in VALUES
+
+
+def test_jobs_load_guest_agent_charts():
+    assert "time.sleep(5)" not in JOBS
+    assert JOBS.count("torch.cuda.mem_get_info") == 3
+    assert JOBS.count("left @ right") == 6
+    assert JOBS.count("bytearray(host_mib * 1024 * 1024)") == 3
+    assert JOBS.count("https://speed.cloudflare.com/__down?bytes=25000000") == 3
+    assert JOBS.count('cpu: "8"') == 6
+    assert "nominalQuota: 8\n" in QUOTAS
+    assert QUOTAS.count("borrowingLimit: 8\n") == 2
+    assert "nominalQuota: 48Gi\n" in QUOTAS
+    assert QUOTAS.count("borrowingLimit: 48Gi\n") == 2
