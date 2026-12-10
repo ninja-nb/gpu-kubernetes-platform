@@ -38,6 +38,20 @@ flowchart TB
 
 Versions are pinned in `cluster/versions.env`.
 
+## From a live run
+
+Team A has finished. Team B is running. Team C stays suspended.
+
+![Queue page with Team B running and Team C suspended](docs/images/queue-workload-jobs.png)
+
+GPU, VRAM, CPU, and memory while those jobs take turns on the one GPU.
+
+![Lambda metrics while the GPU jobs run](docs/images/gpu-worker-metrics.png)
+
+The instance is one `gpu_1x_a10` in `us-west-1`.
+
+![Lambda instance overview](docs/images/gpu-worker-details.png)
+
 ## What it does
 
 One command, `scripts/up.sh`, does the following. `scripts/stop.sh` terminates the instance. Shutting down the guest does not stop Lambda billing.
