@@ -223,7 +223,7 @@ func TestRetryAdoptsManagedInstance(t *testing.T) {
 		"name": "demo", "region_name": "us-west-1", "instance_type_name": "gpu_1x_a10",
 		"ssh_key_names": []any{"laptop"},
 		"tags": []any{
-			map[string]any{"key": "managed-by", "value": "lambda-gpu-platform"},
+			map[string]any{"key": "managed-by", "value": "gpu-kubernetes-platform"},
 			map[string]any{"key": "resource-name", "value": "demo"},
 		},
 	}, "booting")

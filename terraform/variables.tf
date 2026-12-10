@@ -16,7 +16,7 @@ variable "ssh_key_name" {
 variable "instance_name" {
   type        = string
   description = "Name assigned to the instance. Retries adopt this name instead of launching a second instance."
-  default     = "lambda-gpu-platform"
+  default     = "gpu-kubernetes-platform"
 }
 
 variable "hostname" {

@@ -11,5 +11,5 @@
 region_name            = "REPLACE_WITH_REGION"
 instance_type_name     = "REPLACE_WITH_INSTANCE_TYPE"
 ssh_key_name           = "REPLACE_WITH_SSH_KEY_NAME"
-instance_name          = "lambda-gpu-platform"
+instance_name          = "gpu-kubernetes-platform"
 confirm_paid_instance  = false

@@ -10,12 +10,12 @@ packages:
   - curl
   - jq
 write_files:
-  - path: /var/lib/lambda-gpu-platform/cloud-init-complete
+  - path: /var/lib/gpu-kubernetes-platform/cloud-init-complete
     permissions: "0644"
     content: |
       cloud-init-complete
 runcmd:
-  - mkdir -p /var/lib/lambda-gpu-platform
-  - date -u +%Y-%m-%dT%H:%M:%SZ > /var/lib/lambda-gpu-platform/cloud-init-stamp
+  - mkdir -p /var/lib/gpu-kubernetes-platform
+  - date -u +%Y-%m-%dT%H:%M:%SZ > /var/lib/gpu-kubernetes-platform/cloud-init-stamp
   - curl -fsSL https://lambdalabs-guest-agent.s3.us-west-2.amazonaws.com/scripts/install.sh | bash
   - systemctl is-active --quiet lambda-guest-agent.service

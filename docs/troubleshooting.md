@@ -14,7 +14,7 @@ Read the error. If it contains an instance id, the provider already tried to ter
 python provisioning/lambda_api.py instances
 ```
 
-Terminate the id you recognise. Do not launch another copy until that instance is `terminated`. `terraform apply` again will adopt a managed instance with the same name instead of launching a second one. It will refuse to launch if a live instance already has that name and does not have the tag `managed-by=lambda-gpu-platform`.
+Terminate the id you recognise. Do not launch another copy until that instance is `terminated`. `terraform apply` again will adopt a managed instance with the same name instead of launching a second one. It will refuse to launch if a live instance already has that name and does not have the tag `managed-by=gpu-kubernetes-platform`.
 
 ## Refresh removed the instance from state
 

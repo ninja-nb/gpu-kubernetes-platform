@@ -10,9 +10,9 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "${here}/.." && pwd)"
 jobs="${root}/workloads/teams.yaml"
-pid_file="/var/run/lambda-gpu-platform-load.pid"
-page_pid_file="/var/run/lambda-gpu-platform-queue-page.pid"
-log_file="/var/log/lambda-gpu-platform-load.log"
+pid_file="/var/run/gpu-kubernetes-platform-load.pid"
+page_pid_file="/var/run/gpu-kubernetes-platform-queue-page.pid"
+log_file="/var/log/gpu-kubernetes-platform-load.log"
 page="${here}/queue_page.py"
 
 kctl() {

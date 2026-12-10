@@ -29,9 +29,9 @@ from typing import Any, Callable, Mapping, Sequence
 
 DEFAULT_BASE_URL = "https://cloud.lambda.com/api/v1"
 # Cloudflare error 1010 rejects urllib's default User-Agent (Python-urllib/x.y).
-USER_AGENT = "lambda-gpu-platform"
+USER_AGENT = "gpu-kubernetes-platform"
 MANAGED_BY_TAG = "managed-by"
-MANAGED_BY_VALUE = "lambda-gpu-platform"
+MANAGED_BY_VALUE = "gpu-kubernetes-platform"
 RESOURCE_NAME_TAG = "resource-name"
 
 HOSTNAME_RE = re.compile(r"^[a-z0-9][0-9a-z-]{0,62}$")

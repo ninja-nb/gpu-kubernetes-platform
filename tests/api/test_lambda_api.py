@@ -237,7 +237,7 @@ def test_launch_body_uses_documented_fields_and_one_ssh_key():
     assert body["ssh_key_names"] == ["laptop"]
     assert body["image"] == {"family": "ubuntu-lts"}
     assert body["file_system_mounts"] == [{"mount_point": "/data/weights", "file_system_id": "fs-1"}]
-    assert {"key": "managed-by", "value": "lambda-gpu-platform"} in body["tags"]
+    assert {"key": "managed-by", "value": "gpu-kubernetes-platform"} in body["tags"]
     assert {"key": "resource-name", "value": "demo"} in body["tags"]
     assert "jupyter_token" not in body
     assert set(body) <= lambda_api.LAUNCH_FIELDS
@@ -257,7 +257,7 @@ def test_retry_adopts_existing_managed_instance_without_a_second_launch():
             "instance_type_name": "gpu_1x_a10",
             "ssh_key_names": ["laptop"],
             "tags": [
-                {"key": "managed-by", "value": "lambda-gpu-platform"},
+                {"key": "managed-by", "value": "gpu-kubernetes-platform"},
                 {"key": "resource-name", "value": "demo"},
             ],
         },
@@ -445,13 +445,13 @@ def test_update_instance_posts_name_and_tags():
     api = FakeAPI()
     api.instances["abc123"] = api._instance(
         "abc123",
-        {"name": "demo", "tags": [{"key": "managed-by", "value": "lambda-gpu-platform"}]},
+        {"name": "demo", "tags": [{"key": "managed-by", "value": "gpu-kubernetes-platform"}]},
         "active",
     )
     updated = client(api).update_instance(
         "abc123",
         "demo-2",
-        [lambda_api.Tag("managed-by", "lambda-gpu-platform"), lambda_api.Tag("resource-name", "demo-2")],
+        [lambda_api.Tag("managed-by", "gpu-kubernetes-platform"), lambda_api.Tag("resource-name", "demo-2")],
     )
     assert updated.name == "demo-2"
     assert any(call == ("POST", "/instances/abc123") for call in api.calls)

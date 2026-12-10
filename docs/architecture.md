@@ -32,7 +32,7 @@ The Python client in `provisioning/lambda_api.py` is the same contract, used for
 Documented by [Lambda Cloud API](https://docs.lambda.com/api/cloud):
 
 * `POST /instance-operations/launch` returns `instance_ids` immediately. The instance is then `booting` until it is `active` and has an IP.
-* Launch is not idempotent. The provider lists instances and adopts one with the same name and tag `managed-by=lambda-gpu-platform` before it launches. A name that exists without that tag is an error, so a retry cannot create a second instance beside one it does not own.
+* Launch is not idempotent. The provider lists instances and adopts one with the same name and tag `managed-by=gpu-kubernetes-platform` before it launches. A name that exists without that tag is an error, so a retry cannot create a second instance beside one it does not own.
 * While a launch from this process is in progress, another launch is refused.
 * General requests are spaced to about one per second. Launch requests are spaced by at least 12 seconds. HTTP 429 and lost launch responses look up the name before sending another launch.
 * `POST /instance-operations/terminate` with `{"instance_ids":["..."]}` terminates that id. Destroy polls until `terminated` or HTTP 404.

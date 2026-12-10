@@ -1,4 +1,4 @@
-# Lambda GPU Platform
+# GPU Kubernetes Platform
 
 A single-node GPU Kubernetes platform on [Lambda Cloud](https://docs.lambda.com/api/cloud). It provisions a GPU, installs Kubernetes and the NVIDIA stack, and schedules PyTorch jobs for several teams against one shared GPU.
 

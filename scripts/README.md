@@ -8,7 +8,7 @@
 
 `destroy.sh` does not terminate the instance. Use `stop.sh` for that.
 
-`install-queues.sh` installs Kueue and the three team jobs, then starts `cluster/kueue/keep-loaded.sh` on the instance. That loop deletes a finished team job and submits it again, so one job stays admitted and the other two stay queued. It also serves a read-only queue page on the instance at `127.0.0.1:9411`. Lambda does not accept public traffic on that port. Queue changes are appended to `/var/log/lambda-gpu-platform-load.log`.
+`install-queues.sh` installs Kueue and the three team jobs, then starts `cluster/kueue/keep-loaded.sh` on the instance. That loop deletes a finished team job and submits it again, so one job stays admitted and the other two stay queued. It also serves a read-only queue page on the instance at `127.0.0.1:9411`. Lambda does not accept public traffic on that port. Queue changes are appended to `/var/log/gpu-kubernetes-platform-load.log`.
 
 `up.sh` is the bring-up wrapper. It runs `terraform init`, `terraform apply` with `confirm_paid_instance=true`, then `deploy.sh`, `validate.sh`, and `install-queues.sh`. Export `LAMBDA_API_KEY` and `SSH_IDENTITY` first. Without `--yes`, Terraform still asks before apply. With `--yes` it passes `-auto-approve`. Running it again reuses the instance already in Terraform state, skips `deploy.sh` when `validate.sh` already passes, and does not start a second queue loader. When it finishes it prints the public IP, the hourly price, and opens an SSH tunnel to the queue page at `http://127.0.0.1:9411`. It also prints the Lambda Cloud console for guest-agent load charts, and a reminder to run `stop.sh` immediately. The instance is billed until it is terminated.
 

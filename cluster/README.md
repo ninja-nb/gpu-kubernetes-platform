@@ -18,7 +18,7 @@ http://127.0.0.1:9411
 
 The instance also serves that page on `127.0.0.1:9411`. Lambda's default firewall allows inbound SSH only, so `http://<public-ip>:9411` does not answer from the internet.
 
-`cluster/kueue/queue_page.py` serves that page. It only runs `kubectl get` for cluster queues, workloads, and jobs. `cluster/kueue/keep-loaded.sh` deletes a finished team job and submits it again, so one job stays admitted and the other two stay queued. The loop log is `/var/log/lambda-gpu-platform-load.log` on the instance.
+`cluster/kueue/queue_page.py` serves that page. It only runs `kubectl get` for cluster queues, workloads, and jobs. `cluster/kueue/keep-loaded.sh` deletes a finished team job and submits it again, so one job stays admitted and the other two stay queued. The loop log is `/var/log/gpu-kubernetes-platform-load.log` on the instance.
 
 To install the cluster on an instance that is already in Terraform state, without launching another one:
 

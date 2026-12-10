@@ -10,7 +10,7 @@ Lambda bills a running on-demand instance until it is terminated. `shutdown` ins
 
 ## Run it from a clean checkout
 
-Clone the repository. Do not copy someone else's working tree. These files are gitignored and are different on every machine: `terraform/terraform.tfvars`, `terraform/terraform.tfstate` (and its backup), `terraform/dev.tfrc`, `cluster/kubeconfig`, `.venv/`, `lambda-gpu-platform-project-key.txt`, and `scripts/runme.sh`.
+Clone the repository. Do not copy someone else's working tree. These files are gitignored and are different on every machine: `terraform/terraform.tfvars`, `terraform/terraform.tfstate` (and its backup), `terraform/dev.tfrc`, `cluster/kubeconfig`, `.venv/`, `gpu-kubernetes-platform-project-key.txt`, and `scripts/runme.sh`.
 
 Run every command below from the repository root.
 
@@ -53,11 +53,11 @@ export LAMBDA_API_KEY="..."
 The instance login is `ubuntu`. The scripts pass `-o BatchMode=yes` and `-o IdentitiesOnly=yes`, so SSH will not prompt for a passphrase and will not try other keys from the agent. Use a key with no passphrase, or run `ssh-add` on that key before `scripts/up.sh`.
 
 ```bash
-ssh-keygen -t ed25519 -f "$HOME/.ssh/lambda-gpu-platform" -N "" -C "lambda-gpu-platform"
-export SSH_IDENTITY="$HOME/.ssh/lambda-gpu-platform"
+ssh-keygen -t ed25519 -f "$HOME/.ssh/gpu-kubernetes-platform" -N "" -C "gpu-kubernetes-platform"
+export SSH_IDENTITY="$HOME/.ssh/gpu-kubernetes-platform"
 ```
 
-Add the public key in the [Lambda SSH keys page](https://cloud.lambda.ai/ssh-keys). The name you give it there is `ssh_key_name` in the next step. The file to register is `~/.ssh/lambda-gpu-platform.pub`.
+Add the public key in the [Lambda SSH keys page](https://cloud.lambda.ai/ssh-keys). The name you give it there is `ssh_key_name` in the next step. The file to register is `~/.ssh/gpu-kubernetes-platform.pub`.
 
 An existing key works too. `SSH_IDENTITY` must be the private key whose public half is already registered, and `ssh_key_name` must be the name Lambda shows for it.
 
@@ -111,7 +111,7 @@ make test
 
 ```bash
 export LAMBDA_API_KEY="..."
-export SSH_IDENTITY="$HOME/.ssh/lambda-gpu-platform"
+export SSH_IDENTITY="$HOME/.ssh/gpu-kubernetes-platform"
 scripts/up.sh
 ```
 
@@ -168,7 +168,7 @@ If this directory is gone while the instance is still running, terminate it from
 |---|---|
 | `LAMBDA_API_KEY is not set` or `SSH_IDENTITY is not set` | Export both in the same shell, then run the script again |
 | `SSH_IDENTITY is set but is not a file` | Point `SSH_IDENTITY` at the private key file, not the `.pub` file |
-| SSH fails immediately with `Permission denied` or `passphrase` | The key is not registered under `ssh_key_name`, or it has a passphrase. Register `lambda-gpu-platform.pub`, or run `ssh-add "$SSH_IDENTITY"` and retry |
+| SSH fails immediately with `Permission denied` or `passphrase` | The key is not registered under `ssh_key_name`, or it has a passphrase. Register `gpu-kubernetes-platform.pub`, or run `ssh-add "$SSH_IDENTITY"` and retry |
 | Terraform asks for `region_name` or `ssh_key_name` | `terraform/terraform.tfvars` is missing. Copy the example and fill the three values |
 | Apply says the region has no capacity | Run `instance-types` again and pick a type and region that list capacity now |
 | `python3` cannot install packages, or HTTPS calls fail with a certificate error | Use the virtualenv in step 4. `deploy.sh` still needs a `python3` of 3.11 or newer on `PATH`; the installer itself uses only the standard library |

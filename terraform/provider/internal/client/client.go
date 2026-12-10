@@ -25,7 +25,7 @@ import (
 const (
 	DefaultBaseURL    = "https://cloud.lambda.com/api/v1"
 	ManagedByTag      = "managed-by"
-	ManagedByValue    = "lambda-gpu-platform"
+	ManagedByValue    = "gpu-kubernetes-platform"
 	ResourceNameTag   = "resource-name"
 	defaultMinGap     = time.Second
 	defaultLaunchGap  = 12 * time.Second

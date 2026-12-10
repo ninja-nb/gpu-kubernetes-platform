@@ -31,4 +31,6 @@ dist/
 
 lambda-gpu-platform-key.txt
 lambda-gpu-platform-project-key.txt
+gpu-kubernetes-platform-key.txt
+gpu-kubernetes-platform-project-key.txt
 runme.sh

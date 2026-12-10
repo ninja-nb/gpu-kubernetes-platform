@@ -119,7 +119,7 @@ echo "The same view over SSH:"
 echo "  ssh -i \"${SSH_IDENTITY}\" ${SSH_USER:-ubuntu}@${ip}"
 echo "  sudo k3s kubectl get clusterqueues"
 echo "  sudo k3s kubectl get workloads,jobs -A"
-echo "  sudo tail -f /var/log/lambda-gpu-platform-load.log"
+echo "  sudo tail -f /var/log/gpu-kubernetes-platform-load.log"
 echo
 echo "The load those jobs create (GPU, VRAM, CPU, memory, Ethernet), sampled every 5 seconds:"
 echo "  Lambda Cloud console for this instance: https://cloud.lambda.ai/instances"
