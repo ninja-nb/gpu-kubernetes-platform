@@ -24,6 +24,19 @@ flowchart TB
   gpu -.-> c
 ```
 
+## Tech stack
+
+| Layer | Choice |
+|---|---|
+| GPU cloud | Lambda Cloud, one on-demand GPU |
+| Provisioning | Terraform and a custom Go provider |
+| Kubernetes | K3s v1.37.3 |
+| GPU | NVIDIA GPU Operator v26.7.3, host driver |
+| Scheduling | Kueue 0.21.0, three team queues, one GPU |
+| Workload | PyTorch 2.6 CUDA jobs, each requesting one GPU |
+
+Versions are pinned in `cluster/versions.env`.
+
 ## What it does
 
 One command, `scripts/up.sh`, does the following. `scripts/stop.sh` terminates the instance. Shutting down the guest does not stop Lambda billing.
@@ -37,19 +50,6 @@ This is a single node. It is not highly available, and it is not a multi-node cl
 ## Status
 
 Provisioning, K3s, the GPU Operator, Kueue, PyTorch jobs, the queue page, and unit tests that never call Lambda.
-
-## Stack
-
-| Layer | Choice |
-|---|---|
-| GPU cloud | Lambda Cloud, one on-demand GPU |
-| Provisioning | Terraform and a custom Go provider |
-| Kubernetes | K3s v1.37.3 |
-| GPU | NVIDIA GPU Operator v26.7.3, host driver |
-| Scheduling | Kueue 0.21.0, three team queues, one GPU |
-| Workload | PyTorch 2.6 CUDA jobs, each requesting one GPU |
-
-Versions are pinned in `cluster/versions.env`.
 
 ## Look further
 
