@@ -31,7 +31,7 @@ else
 fi
 if [[ -z "${SSH_IDENTITY:-}" ]]; then
   echo "SSH_IDENTITY is not set." >&2
-  echo '  export SSH_IDENTITY="$HOME/.ssh/id_ed25519_github_signing"' >&2
+  echo "  export SSH_IDENTITY=\"\$HOME/.ssh/id_ed25519_github_signing\"" >&2
   missing=1
 elif [[ ! -f "$SSH_IDENTITY" ]]; then
   echo "SSH_IDENTITY is set but is not a file: $SSH_IDENTITY" >&2
