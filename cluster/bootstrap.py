@@ -266,13 +266,23 @@ else
   echo "node_ready=false"
   exit 1
 fi
-gpus="$(sudo k3s kubectl get nodes -o jsonpath='{.items[0].status.allocatable.nvidia\\.com/gpu}')"
+# The device plugin pod can be Running before kubelet publishes nvidia.com/gpu.
+gpus="0"
+for attempt in $(seq 1 18); do
+  gpus="$(sudo k3s kubectl get nodes -o jsonpath='{.items[0].status.allocatable.nvidia\\.com/gpu}' 2>/dev/null || true)"
+  gpus="${gpus:-0}"
+  echo "gpu_allocatable_check=${gpus} attempt=${attempt}"
+  if [[ "$gpus" =~ ^[0-9]+$ ]] && [[ "$gpus" -ge 1 ]]; then
+    break
+  fi
+  sleep 10
+done
 echo "gpu_allocatable=${gpus:-0}"
 """
 
 
 def validate(host: Host, runner: Runner) -> dict[str, str]:
-    report = _run(runner, host, VALIDATE_SCRIPT, 120)
+    report = _run(runner, host, VALIDATE_SCRIPT, 240)
     fields = parse_validate_report(report)
     validate_report_ok(fields)
     return fields

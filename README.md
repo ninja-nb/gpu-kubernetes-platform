@@ -15,10 +15,10 @@ This is not a highly available cluster. The first version is one GPU instance th
 | 4. K3s, API on localhost | `scripts/deploy.sh` installs it on the existing instance |
 | 5. GPU Operator, host driver | Same command. `driver.enabled` stays false |
 | 6. Kueue and PyTorch jobs | `scripts/install-queues.sh` gives team A the only GPU. Teams B and C borrow it when it is idle. `cluster/kueue/keep-loaded.sh` resubmits a job when it finishes |
-| 7. Queue page | `http://<public-ip>:9411` after the queues start. Read-only, refreshes every 5 seconds |
+| 7. Queue page | `http://127.0.0.1:9411` through the SSH tunnel `scripts/up.sh` opens. Lambda allows inbound SSH only |
 | 8. Bring-up and teardown | `scripts/up.sh` runs apply, deploy, validate, and the queues. `scripts/stop.sh` terminates the instance |
 
-`scripts/up.sh` launches one billed instance, installs the cluster, checks the GPU, and keeps the queues loaded. It prints the public IP, the hourly price, and `http://<public-ip>:9411`. `scripts/stop.sh` closes local SSH sessions to that IP and destroys the Terraform infrastructure. `scripts/destroy.sh` still refuses to terminate anything. `scripts/deploy.sh` alone does not launch a second instance.
+`scripts/up.sh` launches one billed instance, installs the cluster, checks the GPU, and keeps the queues loaded. It prints the public IP, the hourly price, and forwards the queue page to `http://127.0.0.1:9411`. `scripts/stop.sh` closes local SSH sessions to that IP and destroys the Terraform infrastructure. `scripts/destroy.sh` still refuses to terminate anything. `scripts/deploy.sh` alone does not launch a second instance.
 
 ## What works now
 
@@ -28,7 +28,7 @@ This is not a highly available cluster. The first version is one GPU instance th
 * If a launch from this process never becomes ready, terminate that id so a failed apply does not leave an untracked billed instance.
 * Respect the API limits: about one request per second, and one launch per 12 seconds. A second launch is not sent while the first is still in progress.
 * Install K3s, the GPU Operator, and Kueue on that instance, then keep one team job admitted and the other two queued.
-* Show the queues at `http://<public-ip>:9411`. Port 6443 stays closed to the public internet.
+* Show the queues at `http://127.0.0.1:9411` through an SSH tunnel. Ports 6443 and 9411 stay closed to the public internet.
 
 No official Terraform provider covers this API. [squat/lambda 0.1.3](https://registry.terraform.io/providers/squat/lambda/latest/docs) still defaults to `cloud.lambdalabs.com` and does not support `user_data`, image selection, or the adopt-or-terminate behavior above. Lifecycle is a small Go provider in `terraform/provider`.
 
@@ -46,7 +46,7 @@ tests/api/                          mocked API and cluster install tests
 tests/terraform/run.sh              mocked Go tests
 ```
 
-kubectl reaches the API through an SSH tunnel. Port 6443 is firewalled against the public internet. The queue page on port 9411 is the public view of who is admitted and who is waiting. Guest-agent charts for GPU, VRAM, CPU, memory, and Ethernet are in the [Lambda Cloud console](https://cloud.lambda.ai/instances).
+kubectl and the queue page are both reached through an SSH tunnel. Lambda's default firewall allows inbound SSH and drops every other port, including 6443 and 9411. The queue page shows who is admitted and who is waiting at `http://127.0.0.1:9411`. Guest-agent charts for GPU, VRAM, CPU, memory, and Ethernet are in the [Lambda Cloud console](https://cloud.lambda.ai/instances).
 
 ## Cost
 

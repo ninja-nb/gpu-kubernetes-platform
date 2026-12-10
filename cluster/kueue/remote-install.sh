@@ -20,7 +20,17 @@ sudo k3s kubectl wait deploy/kueue-controller-manager -n kueue-system --for=cond
 echo "applying gpu cohort"
 sudo k3s kubectl apply -f "${here}/quotas.yaml"
 echo "submitting team training jobs"
-sudo k3s kubectl apply -f "${root}/workloads/teams.yaml"
+present=0
+for ns in team-a team-b team-c; do
+  if sudo k3s kubectl -n "$ns" get job train >/dev/null 2>&1; then
+    present=$((present + 1))
+  fi
+done
+if [[ "$present" -eq 3 ]]; then
+  echo "team jobs already present"
+else
+  sudo k3s kubectl apply -f "${root}/workloads/teams.yaml"
+fi
 echo "workloads:"
 sudo k3s kubectl get workloads -A
 echo "jobs:"

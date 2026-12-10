@@ -32,9 +32,11 @@ ssh_opts=(
   -o ConnectTimeout=20
 )
 echo "==> ${remote} installing Kueue ${kueue_version}"
+# kueue_version is read on this machine and sent in the remote command on purpose.
+# shellcheck disable=SC2029
 tar -C "${root}/cluster" -czf - kueue workloads | ssh "${ssh_opts[@]}" "$remote" \
   "rm -rf /tmp/lambda-gpu-platform && mkdir -p /tmp/lambda-gpu-platform && tar -xzf - -C /tmp/lambda-gpu-platform && bash /tmp/lambda-gpu-platform/kueue/remote-install.sh ${kueue_version}"
 echo "==> ${remote} starting continuous queue load"
 tar -C "${root}/cluster" -czf - kueue workloads | ssh "${ssh_opts[@]}" "$remote" \
-  "cat > /tmp/lambda-gpu-platform-load.tgz && sudo rm -rf /var/lib/lambda-gpu-platform && sudo mkdir -p /var/lib/lambda-gpu-platform && sudo tar -xzf /tmp/lambda-gpu-platform-load.tgz -C /var/lib/lambda-gpu-platform && sudo bash /var/lib/lambda-gpu-platform/kueue/keep-loaded.sh --start"
-echo "Queue information: http://${ip}:9411"
+  "cat > /tmp/lambda-gpu-platform-load.tgz && sudo mkdir -p /var/lib/lambda-gpu-platform && sudo tar -xzf /tmp/lambda-gpu-platform-load.tgz -C /var/lib/lambda-gpu-platform && sudo bash /var/lib/lambda-gpu-platform/kueue/keep-loaded.sh --start"
+echo "Queue page is listening on the instance at 127.0.0.1:9411. Lambda does not accept public traffic on port 9411."

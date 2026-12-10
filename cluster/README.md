@@ -10,11 +10,13 @@ export SSH_IDENTITY="$HOME/.ssh/id_ed25519_github_signing"
 scripts/up.sh
 ```
 
-`scripts/up.sh` prints the queue page when the cluster is up. It is the instance public IP on port 9411, and the page refreshes every 5 seconds:
+`scripts/up.sh` forwards the queue page to this machine. The page refreshes every 5 seconds:
 
 ```text
-http://<public-ip>:9411
+http://127.0.0.1:9411
 ```
+
+The instance also serves that page on `127.0.0.1:9411`. Lambda's default firewall allows inbound SSH only, so `http://<public-ip>:9411` does not answer from the internet.
 
 `cluster/kueue/queue_page.py` serves that page. It only runs `kubectl get` for cluster queues, workloads, and jobs. `cluster/kueue/keep-loaded.sh` deletes a finished team job and submits it again, so one job stays admitted and the other two stay queued. The loop log is `/var/log/lambda-gpu-platform-load.log` on the instance.
 

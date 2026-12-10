@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Require a working GPU, a Ready K3s node, and allocatable nvidia.com/gpu.
+# Waits up to three minutes for the device plugin to publish the GPU.
 # Does not launch or terminate an instance.
 set -euo pipefail
 

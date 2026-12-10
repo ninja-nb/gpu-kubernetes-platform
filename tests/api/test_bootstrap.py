@@ -135,6 +135,11 @@ def test_install_stops_when_nvidia_smi_lists_no_gpu(tmp_path: Path):
         bootstrap.install(Host("203.0.113.10", "ubuntu", "/keys/id"), runner, tmp_path / "kubeconfig")
 
 
+def test_validate_waits_for_the_device_plugin_to_publish_a_gpu():
+    assert "attempt" in bootstrap.VALIDATE_SCRIPT
+    assert "sleep 10" in bootstrap.VALIDATE_SCRIPT
+
+
 def test_validate_requires_a_ready_node_and_a_gpu():
     report = "nvidia_smi=ok\nnode_ready=true\ngpu_allocatable=1\n"
     bootstrap.validate_report_ok(bootstrap.parse_validate_report(report))
