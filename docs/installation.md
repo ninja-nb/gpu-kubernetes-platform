@@ -52,7 +52,7 @@ Copy `terraform/terraform.tfvars.example` to `terraform/terraform.tfvars` and se
 
 Leave `confirm_paid_instance = false`. With that value, plan and apply stop before creating an instance.
 
-## What apply will do later
+## What apply does
 
 `terraform apply` with `confirm_paid_instance = true` launches one billed instance, waits until status is `active` and a public IP is present, and stores the instance id. First boot runs `provisioning/cloud-init.yaml`, which installs the [Lambda guest agent](https://docs.lambda.com/public-cloud/guest-agent/) and requires `lambda-guest-agent.service` to be active. Changing that file changes `user_data`, and the provider replaces the instance. `terraform refresh` reads that id. `terraform destroy` posts that id to `/instance-operations/terminate` and waits until the status is `terminated` or the instance is gone.
 

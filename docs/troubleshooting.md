@@ -1,6 +1,6 @@
 # Troubleshooting
 
-GPU, Kubernetes, and Kueue symptoms below are listed so the later phases have a place to record them. The checks that work today are the Lambda and Terraform ones.
+Lambda, Terraform, GPU, Kubernetes, and Kueue checks for the cluster `scripts/up.sh` installs. The runbook is [getting-started.md](getting-started.md).
 
 ## Terraform plan wants to launch and you did not mean to
 
@@ -30,11 +30,9 @@ State holds the instance id, addresses, and user data. It does not need to hold 
 
 ## Guest shutdown did not stop billing
 
-`sudo shutdown` does not terminate a Lambda instance. Billing continues until the API terminate call finishes. Use `terraform destroy` once destroy is implemented against a real instance, or `python provisioning/lambda_api.py terminate INSTANCE_ID`.
+`sudo shutdown` does not terminate a Lambda instance. Billing continues until the API terminate call finishes. Use `scripts/stop.sh`, which runs `terraform destroy`, or `python provisioning/lambda_api.py terminate INSTANCE_ID`.
 
-## Later phases
-
-These are not implemented. When they are, start here:
+## GPU, Kubernetes, and Kueue
 
 * `nvidia-smi` fails on the host: stop before installing K3s. Lambda's image is expected to already have a driver.
 * The node has no `nvidia.com/gpu`: the device plugin or the container toolkit integration failed. Do not install a second driver on top of a working host driver.

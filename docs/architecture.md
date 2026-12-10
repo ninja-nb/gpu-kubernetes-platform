@@ -18,6 +18,9 @@ Go provider  --HTTP-->  Lambda Cloud API
     |
     v
 one on-demand GPU instance (only after an approved apply)
+    |
+    v
+K3s + NVIDIA GPU Operator, then Kueue and three PyTorch jobs
 ```
 
 The provider is the lifecycle owner. Create, refresh, and destroy go through `lambda_instance`. A `local-exec` provisioner is not used to launch or terminate. An external data source is not used as a stand-in for that lifecycle.
@@ -42,13 +45,13 @@ The provider does not store the Jupyter token.
 
 There is no official Lambda Terraform provider. The community provider last published in October 2024 targets `cloud.lambdalabs.com` and does not expose user data or image selection, and it does not implement the adopt-and-cleanup rules above. Those rules are the difference between a retry and a second billed GPU.
 
-## Later phases, not built yet
+## Cluster on that instance
 
-The intended node is Ubuntu from Lambda's default image, which already has an NVIDIA driver. K3s will be a single server, with the API reachable through an SSH tunnel rather than the public internet. The NVIDIA GPU Operator will be pinned and told to use the host driver when `nvidia-smi` already works. Kueue will give team A a nominal GPU quota of 1 and let teams B and C borrow that GPU only while it is idle. PyTorch jobs will request `nvidia.com/gpu: 1`. Prometheus will scrape the GPU Operator's DCGM exporter.
+The node is Ubuntu from Lambda's default image, which already has an NVIDIA driver. K3s is a single server. The API is reachable through an SSH tunnel rather than the public internet. The NVIDIA GPU Operator is pinned and told to use the host driver when `nvidia-smi` already works (`driver.enabled: false`). Kueue gives team A a nominal GPU quota of 1 and lets teams B and C borrow that GPU only while it is idle. PyTorch jobs request `nvidia.com/gpu: 1`. Pins are in `cluster/versions.env`. `scripts/up.sh` installs this stack after apply. `scripts/validate.sh` requires `nvidia-smi`, a Ready node, and allocatable `nvidia.com/gpu`.
 
-Adding workers later means more `lambda_instance` resources that join the existing K3s server. The operator, Kueue, and monitoring stay cluster-scoped. That design is not HA, and the code for it is not in the tree yet.
+Adding workers means more `lambda_instance` resources that join the existing K3s server. The operator and Kueue stay cluster-scoped. This repository is the single-node version of that design.
 
-## Kueue terms the later demo has to keep separate
+## Kueue terms
 
 * A LocalQueue is the namespace object a job submits to.
 * A ClusterQueue holds quota.
