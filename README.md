@@ -27,14 +27,14 @@ flowchart TB
 
 ## Tech stack
 
-| Layer | Choice |
-|---|---|
-| GPU cloud | Lambda Cloud, one on-demand GPU |
-| Provisioning | Terraform and a custom Go provider |
-| Kubernetes | K3s v1.37.3 |
-| GPU | NVIDIA GPU Operator v26.7.3, host driver |
-| Scheduling | Kueue 0.21.0, three team queues, one GPU |
-| Workload | PyTorch 2.6 CUDA jobs, each requesting one GPU |
+| Layer | Choice | What it does |
+|---|---|---|
+| GPU cloud | Lambda Cloud, one on-demand GPU | Rents one GPU. Billing stops when the instance is terminated. |
+| Provisioning | Terraform and a custom Go provider | Starts that GPU, and reuses it instead of starting a second one. |
+| Kubernetes | K3s v1.37.3 | Runs the jobs on that one machine. |
+| GPU | NVIDIA GPU Operator v26.7.3, host driver | Lets those jobs use the physical GPU. |
+| Scheduling | Kueue 0.21.0, three team queues, one GPU | Gives the GPU to one team at a time. The other two wait. |
+| Workload | PyTorch 2.6 CUDA jobs, each requesting one GPU | Training jobs from three teams, each asking for the whole GPU. |
 
 Versions are pinned in `cluster/versions.env`.
 
