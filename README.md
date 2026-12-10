@@ -5,15 +5,16 @@ A single-node GPU Kubernetes platform on [Lambda Cloud](https://docs.lambda.com/
 Teams contend for scarce GPUs. Launching the machine is the small part. The useful part is launching it once (a retry must not start a second billed GPU), exposing that GPU to Kubernetes, and deciding which team's job runs when only one GPU is free.
 
 ```mermaid
+%%{init: {'flowchart': {'htmlLabels': false, 'padding': 8, 'nodeSpacing': 24, 'rankSpacing': 36}}}%%
 flowchart LR
-  tf[Terraform] --> gpu[One Lambda GPU]
-  gpu --> k8s[K3s and NVIDIA GPU Operator]
+  tf[Terraform] --> gpu[Lambda GPU]
+  gpu --> k8s[K3s + GPU Operator]
   k8s --> kueue[Kueue]
-  kueue --> run[Team A runs]
-  kueue --> wait[Teams B and C wait]
+  kueue --> jobs[One job runs]
 ```
 
 ```mermaid
+%%{init: {'flowchart': {'htmlLabels': false, 'padding': 8, 'nodeSpacing': 24, 'rankSpacing': 36}}}%%
 flowchart TB
   gpu[1 physical GPU]
   a[Team A admitted]
