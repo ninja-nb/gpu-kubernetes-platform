@@ -758,6 +758,72 @@ def _public_dict(instance: Instance) -> dict[str, Any]:
     }
 
 
+# Three team jobs each request 8 CPU and 32Gi. These floors leave room for K3s.
+A100_MIG_MIN_VCPUS = 26
+A100_MIG_MIN_MEMORY_GIB = 160
+_A100_40GB_RE = re.compile(r"40\s*gb")
+_A100_80GB_RE = re.compile(r"80\s*gb")
+_A100_NAME_RE = re.compile(r"\ba100\b")
+_EXCLUDED_GPU_RE = re.compile(r"\b(?:h100|gh200|a10)\b")
+
+
+def _mig_text(row: Mapping[str, Any]) -> str:
+    return " ".join(str(row.get(key) or "") for key in ("name", "description", "gpu_description")).lower()
+
+
+def _is_a100_40gb_mig_row(row: Mapping[str, Any]) -> bool:
+    if row.get("gpus") != 1:
+        return False
+    text = _mig_text(row)
+    if _EXCLUDED_GPU_RE.search(text) or not _A100_NAME_RE.search(text):
+        return False
+    if not _A100_40GB_RE.search(text) or _A100_80GB_RE.search(text):
+        return False
+    vcpus = row.get("vcpus")
+    memory = row.get("memory_gib")
+    if isinstance(vcpus, bool) or not isinstance(vcpus, int) or vcpus < A100_MIG_MIN_VCPUS:
+        return False
+    if isinstance(memory, bool) or not isinstance(memory, int) or memory < A100_MIG_MIN_MEMORY_GIB:
+        return False
+    regions = row.get("regions_with_capacity_available") or []
+    return any(isinstance(region, str) and region for region in regions)
+
+
+def a100_40gb_mig_candidates(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """1× A100 40 GB rows that have capacity and can run three slice jobs at once."""
+    chosen = [dict(row) for row in rows if _is_a100_40gb_mig_row(row)]
+
+    def sort_key(row: Mapping[str, Any]) -> tuple[int, str]:
+        price = row.get("price_cents_per_hour")
+        if isinstance(price, bool) or not isinstance(price, int):
+            price = 10**9
+        return price, str(row.get("name") or "")
+
+    chosen.sort(key=sort_key)
+    return chosen
+
+
+def read_tfvars_string(text: str, name: str) -> str:
+    match = re.search(rf'(?m)^\s*{re.escape(name)}\s*=\s*"([^"]*)"\s*$', text)
+    if match is None or not match.group(1) or match.group(1).startswith("REPLACE_"):
+        raise LambdaError(f"{name} is missing from terraform.tfvars")
+    return match.group(1)
+
+
+def require_mig_capacity(rows: Sequence[Mapping[str, Any]], instance_type: str, region: str) -> dict[str, Any]:
+    matches = [
+        row
+        for row in a100_40gb_mig_candidates(rows)
+        if row.get("name") == instance_type and region in (row.get("regions_with_capacity_available") or [])
+    ]
+    if not matches:
+        raise LambdaError(
+            f"{instance_type} in {region} is not a 1x A100 40 GB with capacity. "
+            "List candidates with: python provisioning/lambda_api.py mig-capacity"
+        )
+    return matches[0]
+
+
 def _print_json(data: Any) -> None:
     json.dump(data, sys.stdout, indent=2, sort_keys=True)
     sys.stdout.write("\n")
@@ -774,6 +840,9 @@ def _build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("instance-types", help="List instance types, prices, and regions with capacity")
+    sub.add_parser("mig-capacity", help="List 1x A100 40 GB types that have capacity for the MIG proof")
+    mig_check = sub.add_parser("mig-check", help="Exit 0 when terraform.tfvars names a 1x A100 40 GB with capacity")
+    mig_check.add_argument("--tfvars", required=True, help="Path to terraform.tfvars")
     sub.add_parser("regions", help="List regions")
     sub.add_parser("ssh-keys", help="List SSH key names")
     sub.add_parser("instances", help="List instances")
@@ -807,6 +876,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         client = _client_from_args(args)
         if args.command == "instance-types":
             _print_json(client.list_instance_types())
+        elif args.command == "mig-capacity":
+            rows = a100_40gb_mig_candidates(client.list_instance_types())
+            if not rows:
+                raise LambdaError("no 1x A100 40 GB type has capacity")
+            _print_json(rows)
+        elif args.command == "mig-check":
+            with open(args.tfvars, encoding="utf-8") as handle:
+                tfvars = handle.read()
+            instance_type = read_tfvars_string(tfvars, "instance_type_name")
+            region = read_tfvars_string(tfvars, "region_name")
+            chosen = require_mig_capacity(client.list_instance_types(), instance_type, region)
+            _print_json(chosen)
         elif args.command == "regions":
             _print_json(client.list_regions())
         elif args.command == "ssh-keys":

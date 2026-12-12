@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CLUSTER = ROOT / "cluster"
 K3S_INSTALL = CLUSTER / "k3s" / "remote-install.sh"
 GPU_VALUES = CLUSTER / "gpu-operator" / "values.yaml"
+GPU_VALUES_MIG = CLUSTER / "gpu-operator" / "values-mig.yaml"
 GPU_INSTALL = CLUSTER / "gpu-operator" / "remote-install.sh"
 VERSIONS = CLUSTER / "versions.env"
 DEFAULT_KUBECONFIG = CLUSTER / "kubeconfig"
@@ -184,11 +185,20 @@ def _step(host: Host, name: str, action: Callable[[], str]) -> str:
     return result
 
 
-def install(host: Host, runner: Runner, kubeconfig_path: Path, versions: Mapping[str, str] | None = None) -> str:
+def install(
+    host: Host,
+    runner: Runner,
+    kubeconfig_path: Path,
+    versions: Mapping[str, str] | None = None,
+    mig: bool = False,
+) -> str:
     pins = dict(versions or load_versions())
     config = k3s_config_text()
     assert_api_is_local(config)
-    values = GPU_VALUES.read_text(encoding="utf-8")
+    values_path = GPU_VALUES_MIG if mig else GPU_VALUES
+    values = values_path.read_text(encoding="utf-8")
+    if mig and "strategy: mixed" not in values:
+        raise ClusterError("MIG values must set mig.strategy to mixed")
 
     def check_gpu() -> str:
         probe = _run(runner, host, "nvidia-smi -L\n", 60)
@@ -214,6 +224,8 @@ def install(host: Host, runner: Runner, kubeconfig_path: Path, versions: Mapping
             (REMOTE_VALUES, pins["HELM_VERSION"], pins["GPU_OPERATOR_VERSION"]),
         ),
     )
+    if mig:
+        _step(host, "labeling the node for seven 1g.5gb slices", lambda: _run(runner, host, LABEL_MIG_SCRIPT, 60))
 
     def write_kubeconfig() -> str:
         raw = _run(runner, host, "sudo cat /etc/rancher/k3s/k3s.yaml\n", 30)
@@ -226,28 +238,44 @@ def install(host: Host, runner: Runner, kubeconfig_path: Path, versions: Mapping
     return _step(host, f"writing kubeconfig {kubeconfig_path}", write_kubeconfig)
 
 
-def parse_validate_report(report: str) -> dict[str, str]:
+def parse_validate_report(report: str, mig: bool = False) -> dict[str, str]:
     fields: dict[str, str] = {}
     for line in report.splitlines():
         if "=" not in line:
             continue
         key, value = line.split("=", 1)
         fields[key.strip()] = value.strip()
-    required = ("nvidia_smi", "node_ready", "gpu_allocatable")
+    required = (
+        ("nvidia_smi", "node_ready", "mig_listed", "mig_state", "mig_allocatable")
+        if mig
+        else ("nvidia_smi", "node_ready", "gpu_allocatable")
+    )
     missing = [key for key in required if key not in fields]
     if missing:
         raise ClusterError(f"validate report missing {', '.join(missing)}")
     return fields
 
 
-def validate_report_ok(fields: Mapping[str, str]) -> None:
+def validate_report_ok(fields: Mapping[str, str], mig: bool = False) -> None:
     if fields["nvidia_smi"] != "ok":
         raise ClusterError("nvidia-smi failed")
     if fields["node_ready"] != "true":
         raise ClusterError("k3s node is not Ready")
+    if mig:
+        if fields.get("mig_listed") != "true":
+            raise ClusterError("nvidia-smi did not list MIG devices")
+        if fields.get("mig_state") != "success":
+            raise ClusterError("MIG configuration did not succeed")
+        try:
+            slices = int(fields["mig_allocatable"])
+        except (KeyError, ValueError) as exc:
+            raise ClusterError("mig_allocatable was not an integer") from exc
+        if slices != 7:
+            raise ClusterError(f"expected 7 MIG slices, found {slices}")
+        return
     try:
         gpus = int(fields["gpu_allocatable"])
-    except ValueError as exc:
+    except (KeyError, ValueError) as exc:
         raise ClusterError("gpu_allocatable was not an integer") from exc
     if gpus < 1:
         raise ClusterError("node has no allocatable nvidia.com/gpu")
@@ -280,11 +308,72 @@ done
 echo "gpu_allocatable=${gpus:-0}"
 """
 
+LABEL_MIG_SCRIPT = """set -euo pipefail
+# telegraf in the Lambda guest agent runs nvidia-smi. The driver will not
+# reset the GPU for a MIG mode change while that client has the card open.
+if systemctl cat lambda-guest-agent.service >/dev/null 2>&1; then
+  sudo systemctl stop lambda-guest-agent.service
+fi
+# The device plugin stays crash-looping until the persistence daemon is up.
+sudo systemctl start nvidia-persistenced
+node="$(sudo k3s kubectl get nodes -o jsonpath='{.items[0].metadata.name}')"
+if [[ -z "$node" ]]; then
+  echo "no node to label" >&2
+  exit 1
+fi
+sudo k3s kubectl label node "$node" --overwrite nvidia.com/mig.config=all-1g.5gb
+"""
 
-def validate(host: Host, runner: Runner) -> dict[str, str]:
-    report = _run(runner, host, VALIDATE_SCRIPT, 240)
-    fields = parse_validate_report(report)
-    validate_report_ok(fields)
+# MIG configuration resets the GPU. Wait longer than the whole-GPU check.
+VALIDATE_MIG_SCRIPT = """set -euo pipefail
+if sudo k3s kubectl get nodes --no-headers | grep -q ' Ready'; then
+  echo "node_ready=true"
+else
+  echo "node_ready=false"
+  exit 1
+fi
+state=""
+slices="0"
+listed=false
+for attempt in $(seq 1 60); do
+  smi="$(nvidia-smi -L 2>/dev/null || true)"
+  if [[ "$smi" == *GPU* && "$smi" == *MIG* ]]; then
+    listed=true
+  else
+    listed=false
+  fi
+  state="$(sudo k3s kubectl get nodes -o jsonpath='{.items[0].metadata.labels.nvidia\\.com/mig\\.config\\.state}' 2>/dev/null || true)"
+  slices="$(sudo k3s kubectl get nodes -o jsonpath='{.items[0].status.allocatable.nvidia\\.com/mig-1g\\.5gb}' 2>/dev/null || true)"
+  slices="${slices:-0}"
+  echo "mig_check listed=${listed} state=${state:-missing} slices=${slices} attempt=${attempt}"
+  if [[ "$listed" == true && "$state" == "success" && "$slices" == "7" ]]; then
+    break
+  fi
+  sleep 10
+done
+# The mode change is finished. The guest agent can hold the card again.
+if [[ "$listed" == true && "$state" == "success" && "$slices" == "7" ]]; then
+  if systemctl cat lambda-guest-agent.service >/dev/null 2>&1; then
+    sudo systemctl start lambda-guest-agent.service
+  fi
+fi
+if [[ "$listed" == true ]]; then
+  echo "nvidia_smi=ok"
+  echo "mig_listed=true"
+else
+  echo "nvidia_smi=failed"
+  echo "mig_listed=false"
+fi
+echo "mig_state=${state:-missing}"
+echo "mig_allocatable=${slices:-0}"
+"""
+
+
+def validate(host: Host, runner: Runner, mig: bool = False) -> dict[str, str]:
+    script = VALIDATE_MIG_SCRIPT if mig else VALIDATE_SCRIPT
+    report = _run(runner, host, script, 720 if mig else 240)
+    fields = parse_validate_report(report, mig=mig)
+    validate_report_ok(fields, mig=mig)
     return fields
 
 
@@ -313,8 +402,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Install K3s and the GPU Operator on an existing instance",
     )
     install_parser.add_argument("--kubeconfig", default=str(DEFAULT_KUBECONFIG))
+    install_parser.add_argument("--mig", action="store_true", help="Partition one A100 40 GB into seven 1g.5gb slices")
     sub.add_parser("status", parents=[common], help="Show the GPU and the K3s node")
-    sub.add_parser("validate", parents=[common], help="Require nvidia-smi, a Ready node, and nvidia.com/gpu")
+    validate_parser = sub.add_parser("validate", parents=[common], help="Require nvidia-smi, a Ready node, and a GPU")
+    validate_parser.add_argument("--mig", action="store_true", help="Require seven nvidia.com/mig-1g.5gb slices")
     return parser
 
 
@@ -325,7 +416,7 @@ def main(argv: list[str] | None = None) -> int:
         host = _host_from_args(args)
         if args.command == "install":
             path = Path(args.kubeconfig)
-            install(host, subprocess_runner, path)
+            install(host, subprocess_runner, path, mig=args.mig)
             print(f"kubeconfig={path}")
             print(f"api={API_SERVER}")
             print(
@@ -337,11 +428,18 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(status_text(host, subprocess_runner))
         elif args.command == "validate":
             log(f"==> {host.user}@{host.host} validating cluster")
-            fields = validate(host, subprocess_runner)
-            print(
-                f"nvidia_smi={fields['nvidia_smi']} node_ready={fields['node_ready']} "
-                f"gpu_allocatable={fields['gpu_allocatable']}"
-            )
+            fields = validate(host, subprocess_runner, mig=args.mig)
+            if args.mig:
+                print(
+                    f"nvidia_smi={fields['nvidia_smi']} node_ready={fields['node_ready']} "
+                    f"mig_listed={fields['mig_listed']} mig_state={fields['mig_state']} "
+                    f"mig_allocatable={fields['mig_allocatable']}"
+                )
+            else:
+                print(
+                    f"nvidia_smi={fields['nvidia_smi']} node_ready={fields['node_ready']} "
+                    f"gpu_allocatable={fields['gpu_allocatable']}"
+                )
         else:
             parser.error(f"unknown command {args.command}")
     except ClusterError as exc:

@@ -87,3 +87,9 @@ flowchart TD
 | `scripts/validate.sh` | One check after the cluster install, before queues. | All three must pass: `nvidia_smi=ok`, `node_ready=true`, `gpu_allocatable` at least 1. It does not check Kueue or the jobs. |
 | Kueue | Team A owns the only GPU. B and C borrow it only when A is idle, so a second GPU job waits instead of being admitted. | Helm `--wait`, then a wait until `kueue-controller-manager` is available. The script then prints workloads and jobs. It does not fail if a job stays suspended. |
 | Team jobs | Each job runs for three minutes without sleeping between GPU steps, so the guest-agent samples stay busy. | Admission is Kueue clearing `suspend: true`. Placement is still the Kubernetes scheduler finding the node with a free GPU. Job success is the container log line `done steps=...`. |
+
+## MIG profile
+
+`scripts/up.sh --mig` uses the same launch and K3s path, then a different GPU layout. The operator values set `mig.strategy: mixed` and leave `driver.enabled: false`. After Helm, the node is labeled `nvidia.com/mig.config=all-1g.5gb`. That profile is the A100 40 GB one: seven `1g.5gb` slices. `validate.sh --mig` waits until `nvidia-smi -L` lists MIG devices, `nvidia.com/mig.config.state` is `success`, and allocatable `nvidia.com/mig-1g.5gb` is 7.
+
+Kueue then covers `nvidia.com/mig-1g.5gb` with nominal quotas 3, 2, and 2. Each job limit is one slice, 1 CPU, and 4Gi. Team A submits 4 jobs and teams B and C submit 3, so one job per team stays suspended on the slice quota. The container still sizes its extra tensor from `torch.cuda.mem_get_info()`. The plan is [a100-mig.md](a100-mig.md).

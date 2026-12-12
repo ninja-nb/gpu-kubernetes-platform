@@ -469,3 +469,51 @@ def test_bad_request_is_not_retried_as_success():
     with pytest.raises(LambdaAPIError) as caught:
         subject.launch_instance(request())
     assert caught.value.code == "instance-operations/launch/insufficient-capacity"
+
+
+def _type_row(**overrides):
+    row = {
+        "name": "gpu_1x_a100_sxm4",
+        "description": "1x A100 (40 GB SXM4)",
+        "gpu_description": "NVIDIA A100-SXM4-40GB",
+        "price_cents_per_hour": 199,
+        "gpus": 1,
+        "vcpus": 30,
+        "memory_gib": 200,
+        "regions_with_capacity_available": ["us-west-1"],
+    }
+    row.update(overrides)
+    return row
+
+
+def test_mig_candidates_keep_a_cheap_a100_40gb_with_capacity():
+    rows = [
+        _type_row(name="gpu_1x_a10", description="1x A10", gpu_description="A10", price_cents_per_hour=75),
+        _type_row(name="gpu_1x_gh200", description="1x GH200", gpu_description="GH200 96GB", price_cents_per_hour=259),
+        _type_row(name="gpu_2x_h100", description="2x H100", gpu_description="H100 80GB", gpus=2, price_cents_per_hour=958),
+        _type_row(
+            name="gpu_1x_a100_80",
+            description="1x A100 (80 GB)",
+            gpu_description="NVIDIA A100 80GB",
+            price_cents_per_hour=199,
+        ),
+        _type_row(name="gpu_1x_a100_pcie", description="1x A100 (40 GB PCIe)", gpu_description="NVIDIA A100-PCIe-40GB", price_cents_per_hour=189),
+        _type_row(regions_with_capacity_available=[]),
+        _type_row(name="gpu_1x_a100_small", memory_gib=128, vcpus=16, price_cents_per_hour=150),
+        _type_row(),
+    ]
+    chosen = lambda_api.a100_40gb_mig_candidates(rows)
+    assert [row["name"] for row in chosen] == ["gpu_1x_a100_pcie", "gpu_1x_a100_sxm4"]
+    match = lambda_api.require_mig_capacity(rows, "gpu_1x_a100_sxm4", "us-west-1")
+    assert match["price_cents_per_hour"] == 199
+    with pytest.raises(lambda_api.LambdaError):
+        lambda_api.require_mig_capacity(rows, "gpu_1x_a10", "us-west-1")
+    with pytest.raises(lambda_api.LambdaError):
+        lambda_api.require_mig_capacity(rows, "gpu_1x_a100_sxm4", "us-east-1")
+
+
+def test_mig_check_reads_instance_type_and_region_from_tfvars():
+    text = 'region_name = "us-west-1"\ninstance_type_name = "gpu_1x_a100_sxm4"\n'
+    assert lambda_api.read_tfvars_string(text, "region_name") == "us-west-1"
+    with pytest.raises(lambda_api.LambdaError):
+        lambda_api.read_tfvars_string('instance_type_name = "REPLACE_WITH_INSTANCE_TYPE"\n', "instance_type_name")

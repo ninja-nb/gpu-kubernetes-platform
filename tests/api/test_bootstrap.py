@@ -97,6 +97,8 @@ class FakeRunner:
             return "deployed\n"
         if "k3s.yaml" in text:
             return KUBECONFIG
+        if "nvidia.com/mig.config=all-1g.5gb" in text:
+            return ""
         raise AssertionError(text)
 
 
@@ -145,3 +147,40 @@ def test_validate_requires_a_ready_node_and_a_gpu():
     bootstrap.validate_report_ok(bootstrap.parse_validate_report(report))
     with pytest.raises(ClusterError, match="allocatable"):
         bootstrap.validate_report_ok({"nvidia_smi": "ok", "node_ready": "true", "gpu_allocatable": "0"})
+
+
+def test_mig_install_labels_the_node_and_keeps_the_host_driver(tmp_path: Path):
+    values = (ROOT / "cluster/gpu-operator/values-mig.yaml").read_text(encoding="utf-8")
+    assert "strategy: mixed" in values
+    script = bootstrap.upload_values_script(values)
+    assert "enabled: false" in script
+    runner = FakeRunner()
+    bootstrap.install(Host("203.0.113.10", "ubuntu", "/keys/id"), runner, tmp_path / "kubeconfig", mig=True)
+    uploaded = next(call[1] for call in runner.calls if call[1] and "GPU_OPERATOR_VALUES" in call[1])
+    assert "strategy: mixed" in uploaded
+    label = bootstrap.LABEL_MIG_SCRIPT
+    assert label.index("systemctl stop lambda-guest-agent.service") < label.index(
+        "nvidia.com/mig.config=all-1g.5gb"
+    )
+    assert "systemctl start nvidia-persistenced" in label
+    assert any(call[1] and "nvidia.com/mig.config=all-1g.5gb" in call[1] for call in runner.calls)
+
+
+def test_mig_validate_requires_seven_slices():
+    report = "node_ready=true\nnvidia_smi=ok\nmig_listed=true\nmig_state=success\nmig_allocatable=7\n"
+    bootstrap.validate_report_ok(bootstrap.parse_validate_report(report, mig=True), mig=True)
+    with pytest.raises(ClusterError, match="7 MIG slices"):
+        bootstrap.validate_report_ok(
+            {
+                "nvidia_smi": "ok",
+                "node_ready": "true",
+                "mig_listed": "true",
+                "mig_state": "success",
+                "mig_allocatable": "1",
+            },
+            mig=True,
+        )
+    assert "mig-1g\\.5gb" in bootstrap.VALIDATE_MIG_SCRIPT
+    assert "sleep 10" in bootstrap.VALIDATE_MIG_SCRIPT
+    validate = bootstrap.VALIDATE_MIG_SCRIPT
+    assert validate.index('"$slices" == "7"') < validate.index("systemctl start lambda-guest-agent.service")

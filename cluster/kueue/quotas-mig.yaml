@@ -1,0 +1,115 @@
+# One A100 40 GB partitioned into seven 1g.5gb slices.
+# Team A owns 3, team B owns 2, team C owns 2.
+# borrowingLimit 0 is required. An empty limit lets a queue borrow
+# unused slices from the other teams in the cohort.
+# Each submitted job asks for 1 CPU and 4Gi, which fits in the CPU and
+# memory quota below. The extra job past the slice count stays suspended.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-a
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-b
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-c
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: gpu
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: team-a
+spec:
+  namespaceSelector: {}
+  cohortName: gpu
+  resourceGroups:
+    - coveredResources: ["nvidia.com/mig-1g.5gb", "cpu", "memory"]
+      flavors:
+        - name: gpu
+          resources:
+            - name: nvidia.com/mig-1g.5gb
+              nominalQuota: 3
+              borrowingLimit: 0
+            - name: cpu
+              nominalQuota: 8
+              borrowingLimit: 0
+            - name: memory
+              nominalQuota: 40Gi
+              borrowingLimit: 0
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: team-b
+spec:
+  namespaceSelector: {}
+  cohortName: gpu
+  resourceGroups:
+    - coveredResources: ["nvidia.com/mig-1g.5gb", "cpu", "memory"]
+      flavors:
+        - name: gpu
+          resources:
+            - name: nvidia.com/mig-1g.5gb
+              nominalQuota: 2
+              borrowingLimit: 0
+            - name: cpu
+              nominalQuota: 8
+              borrowingLimit: 0
+            - name: memory
+              nominalQuota: 40Gi
+              borrowingLimit: 0
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: team-c
+spec:
+  namespaceSelector: {}
+  cohortName: gpu
+  resourceGroups:
+    - coveredResources: ["nvidia.com/mig-1g.5gb", "cpu", "memory"]
+      flavors:
+        - name: gpu
+          resources:
+            - name: nvidia.com/mig-1g.5gb
+              nominalQuota: 2
+              borrowingLimit: 0
+            - name: cpu
+              nominalQuota: 8
+              borrowingLimit: 0
+            - name: memory
+              nominalQuota: 40Gi
+              borrowingLimit: 0
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  name: team-a
+  namespace: team-a
+spec:
+  clusterQueue: team-a
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  name: team-b
+  namespace: team-b
+spec:
+  clusterQueue: team-b
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  name: team-c
+  namespace: team-c
+spec:
+  clusterQueue: team-c

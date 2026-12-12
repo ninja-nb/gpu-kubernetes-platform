@@ -40,3 +40,5 @@ kubectl get nodes
 `scripts/validate.sh` requires `nvidia-smi`, a Ready node, and allocatable `nvidia.com/gpu`.
 
 `scripts/install-queues.sh` installs Kueue 0.21.0, submits three PyTorch jobs, and starts the loader and the queue page. Team A has the only nominal GPU. Teams B and C borrow it when team A is idle, so only one job is admitted at a time.
+
+`scripts/up.sh --mig` uses `cluster/gpu-operator/values-mig.yaml` and `cluster/kueue/quotas-mig.yaml` instead. The node is labeled `all-1g.5gb`. Team A submits four jobs and teams B and C submit three. Each asks for one `nvidia.com/mig-1g.5gb` slice, 1 CPU, and 4Gi. Kueue admits 3, 2, and 2, and the loader resubmits a finished job without clearing the one that is still suspended.

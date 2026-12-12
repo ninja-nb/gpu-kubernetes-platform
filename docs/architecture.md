@@ -51,6 +51,8 @@ The node is Ubuntu from Lambda's default image, which already has an NVIDIA driv
 
 Adding workers means more `lambda_instance` resources that join the existing K3s server. The operator and Kueue stay cluster-scoped. This repository is the single-node version of that design.
 
+`scripts/up.sh --mig` is a separate profile for one A100 40 GB. The GPU Operator uses `mig.strategy: mixed` and the node label `nvidia.com/mig.config=all-1g.5gb`, so Kubernetes advertises seven `nvidia.com/mig-1g.5gb` devices. Team quotas are 3, 2, and 2 slices, with no borrowing. Team A submits 4 jobs and teams B and C submit 3, each asking for one slice, so one job per team stays suspended. The A10 time-share path stays the default. The plan and the checks are in [a100-mig.md](a100-mig.md).
+
 ## Kueue terms
 
 * A LocalQueue is the namespace object a job submits to.

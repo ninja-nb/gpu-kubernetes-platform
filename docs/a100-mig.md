@@ -1,6 +1,6 @@
 # A100 MIG proof of concept
 
-Today one physical GPU is one Kubernetes device (`nvidia.com/gpu: 1`). Kueue gives that device to team A and lets B and C borrow it only while A is idle, so one PyTorch job runs and the other two wait. This proof of concept keeps that path. A separate install profile partitions one A100 40 GB into seven hardware slices so the three team jobs run at the same time.
+Today one physical GPU is one Kubernetes device (`nvidia.com/gpu: 1`). Kueue gives that device to team A and lets B and C borrow it only while A is idle, so one PyTorch job runs and the other two wait. This proof of concept keeps that path. A separate install profile partitions one A100 40 GB into seven hardware slices, admits 3, 2, and 2 jobs, and leaves one job per team suspended.
 
 Use a 1× A100 40 GB. That is the cheapest Lambda instance that can do MIG, at about $1.99 per GPU-hour for either the SXM or the PCIe type. One card splits into as many as seven slices, which is enough to show several jobs sharing a GPU.
 
@@ -18,7 +18,7 @@ flowchart TD
   label["label node nvidia.com/mig.config=all-1g.5gb"]
   slices["device plugin advertises 7 of nvidia.com/mig-1g.5gb"]
   queues["Kueue quotas 3 plus 2 plus 2 slices"]
-  jobs["three PyTorch jobs, one slice each, all admitted"]
+  jobs["10 jobs: 7 admitted, one waiter per team"]
   stop["stop.sh terminates the instance"]
   preflight --> launch --> k3s --> label --> slices --> queues --> jobs --> stop
 ```
@@ -27,21 +27,22 @@ flowchart TD
 
 The sharing model changes from taking turns on one device to owning slices of one card.
 
-- The GPU Operator MIG strategy is `single`. The host driver stays (`driver.enabled: false` in [cluster/gpu-operator/values.yaml](../cluster/gpu-operator/values.yaml)). After Helm, the node is labeled `nvidia.com/mig.config=all-1g.5gb`. The operator’s built-in profile enables MIG and creates seven `1g.5gb` instances. That profile is the A100 40 GB one. `1g.10gb` is the 80 GB / H100 profile and will not apply here.
+- The GPU Operator MIG strategy is `mixed`. The host driver stays (`driver.enabled: false` in [cluster/gpu-operator/values.yaml](../cluster/gpu-operator/values.yaml)). After Helm, the node is labeled `nvidia.com/mig.config=all-1g.5gb`. The operator’s built-in profile enables MIG and creates seven `1g.5gb` instances. That profile is the A100 40 GB one. `1g.10gb` is the 80 GB / H100 profile and will not apply here. `mixed` publishes each slice as `nvidia.com/mig-1g.5gb`. `single` publishes those same slices as `nvidia.com/gpu`.
 - Kubernetes stops advertising `nvidia.com/gpu`. It advertises `nvidia.com/mig-1g.5gb: 7`. Each slice has its own memory and compute, and the pods run together.
-- Kueue’s covered resource becomes `nvidia.com/mig-1g.5gb`. Nominal quota is the whole card: team A 3, team B 2, team C 2. Borrowing is removed. Each team also gets its own 8 CPU and 40Gi, because today’s cohort only has 8 CPU and 48Gi in total. With that, team A’s running job still blocks B and C even if seven slices exist.
-- Each job’s limit changes from `nvidia.com/gpu: 1` to `nvidia.com/mig-1g.5gb: 1`. The container script stays. It already sizes the extra tensor from `torch.cuda.mem_get_info()`, so a ~5 GB slice is enough. The two fixed 8192×8192 matrices are about 256 MiB each and fit before that hold.
+- Kueue’s covered resource becomes `nvidia.com/mig-1g.5gb`. Nominal quota is the whole card: team A 3, team B 2, team C 2. Each of those resources sets `borrowingLimit: 0`. An empty limit would let a queue borrow unused slices from the other teams. Each team also gets its own 8 CPU and 40Gi, so the seven admitted pods are not stuck on the old shared 8 CPU and 48Gi.
+- Each job’s limit changes from `nvidia.com/gpu: 1` to `nvidia.com/mig-1g.5gb: 1`. The MIG copies also request 1 CPU and 4Gi, and they allocate 1Gi of host RAM, so seven admitted pods fit on the instance. The script still sizes the extra tensor from `torch.cuda.mem_get_info()`, so a ~5 GB slice is enough. The two fixed 8192×8192 matrices are about 256 MiB each and fit before that hold.
+- Submission is one job past each share: team A gets `train-1` through `train-4`, and teams B and C get `train-1` through `train-3`. Kueue admits 3, 2, and 2. The last job in each namespace stays suspended. CPU and memory quota still cover that extra job, so it is waiting on the slice count.
 - [scripts/validate.sh](../scripts/validate.sh) waits until `nvidia-smi -L` lists MIG devices, the node label `nvidia.com/mig.config.state` is `success`, and allocatable `nvidia.com/mig-1g.5gb` is 7.
 
 The queue page already prints queues, workloads, and jobs, so it will show three admitted jobs without a page change. The Lambda guest-agent charts still show one physical GPU. The proof is the three pods and a `vram_total` of about 5 GB in each log, not seven GPUs in the Lambda console.
 
 ## How a run works
 
-1. `instance-types` is filtered to rows with `gpus: 1`, an A100 40 GB `gpu_description` (SXM or PCIe), a non-empty `regions_with_capacity_available`, and enough host (at least 26 vCPUs and 160 GiB) for three jobs at 8 CPU and 32Gi each. H100, GH200, A10, 80 GB, and any multi-GPU row are dropped. If both A100 shapes have capacity, either is fine; pick the cheaper one. If none have capacity, stop. Nothing is launched.
-2. `terraform.tfvars` is set to that `name` and one region from that row. `scripts/up.sh --mig` lists types again and exits before apply if that type no longer has capacity in that region. Launch and terminate stay in the Go provider. No provider change.
-3. Install is the current K3s plus GPU Operator path, with the MIG values and the node label after Helm. Partitioning resets the GPU once. It happens before any job starts.
-4. Kueue admits all three jobs because each asks for one slice and each queue owns at least one. The scheduler places them on the seven devices. Four slices stay idle because only one job per team is submitted. That idle quota is the visible remainder of the card.
-5. When the logs show the three jobs running (or `done`), run `scripts/stop.sh`. Shutdown inside the guest does not stop billing. A short look is about $1.99 for the hour.
+1. `instance-types` is filtered to rows with `gpus: 1`, an A100 40 GB `gpu_description` (SXM or PCIe), a non-empty `regions_with_capacity_available`, and enough host (at least 26 vCPUs and 160 GiB) for the seven admitted pods. H100, GH200, A10, 80 GB, and any multi-GPU row are dropped. If both A100 shapes have capacity, either is fine; pick the cheaper one. If none have capacity, stop. Nothing is launched.
+2. `terraform.tfvars` is set to that `name` and one region from that row. `scripts/up.sh --mig` lists types again and exits before the first apply if that type no longer has capacity in that region. A later run reuses the instance already in Terraform state and does not require the type to still show free capacity. Launch and terminate stay in the Go provider. No provider change.
+3. Install is the current K3s plus GPU Operator path, with the MIG values and the node label after Helm. Partitioning resets the GPU once. The Lambda guest agent is stopped before that label, because its telegraf process holds the card open and the driver will not reset the GPU while a client has it. `nvidia-persistenced` is started before the device plugin. The guest agent is started again only after seven slices are allocatable. Jobs start after that.
+4. Kueue admits 3 jobs for team A, 2 for team B, and 2 for team C. The scheduler places those seven pods on the seven devices. `train-4` in team A and `train-3` in teams B and C stay suspended. Admitted counts are the share. The suspended job is past that share.
+5. On the queue page, admitted workloads are 3, 2, and 2, and each queue has one pending workload. When you have seen that, run `scripts/stop.sh`. Shutdown inside the guest does not stop billing. A short look is about $1.99 for the hour.
 
 ## What stays
 
@@ -50,14 +51,14 @@ The custom provider, adopt-on-retry, `confirm_paid_instance`, cloud-init, the SS
 ## Files
 
 - [provisioning/lambda_api.py](../provisioning/lambda_api.py): filter for a usable 1× A100 40 GB row, and a CLI check `up.sh --mig` can run before apply.
-- [cluster/gpu-operator/values.yaml](../cluster/gpu-operator/values.yaml): a sibling MIG values file, same toolkit settings, plus `mig.strategy: single`.
+- [cluster/gpu-operator/values.yaml](../cluster/gpu-operator/values.yaml): a sibling MIG values file, same toolkit settings, plus `mig.strategy: mixed`.
 - [cluster/bootstrap.py](../cluster/bootstrap.py): in the MIG install, label the node after Helm and validate the seven slices.
 - [cluster/kueue/quotas.yaml](../cluster/kueue/quotas.yaml): a sibling MIG quota file (3 / 2 / 2 slices, per-team CPU and memory, no borrowing).
-- [cluster/workloads/teams.yaml](../cluster/workloads/teams.yaml): at MIG install time, swap only the GPU resource name. The Python body is not copied.
+- [cluster/workloads/teams.yaml](../cluster/workloads/teams.yaml): at MIG install time, request one slice at 1 CPU and 4Gi, and submit one job past each share. The A10 manifest stays one job per team.
 - [scripts/up.sh](../scripts/up.sh) and [scripts/install-queues.sh](../scripts/install-queues.sh): `--mig` selects those files and the capacity re-check.
 - Tests in [tests/api/test_queues.py](../tests/api/test_queues.py) and [tests/api/test_bootstrap.py](../tests/api/test_bootstrap.py) for the filter, the slice quotas, the resource name, and validate. No live Lambda call.
 - Short additions to [docs/architecture.md](architecture.md), [docs/getting-started.md](getting-started.md), and [docs/provisioning-flow.md](provisioning-flow.md).
 
 ## Done when
 
-On a live A100, `kubectl` shows `nvidia.com/mig-1g.5gb` allocatable 7, three jobs are Running together, and each log line reports a slice-sized `vram_total`. Then the instance is terminated. Unit tests cover the filter and the manifests without calling Lambda.
+On a live A100, `kubectl` shows `nvidia.com/mig-1g.5gb` allocatable 7, seven jobs are Running, and one job per team stays suspended. Each running log line reports a slice-sized `vram_total`. Then the instance is terminated. Unit tests cover the filter and the manifests without calling Lambda.

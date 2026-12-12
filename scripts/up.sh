@@ -8,18 +8,31 @@
 #   export SSH_IDENTITY="$HOME/.ssh/id_ed25519_github_signing"
 #   scripts/up.sh          # terraform still asks before apply
 #   scripts/up.sh --yes    # terraform apply -auto-approve
+#   scripts/up.sh --mig    # 1x A100 40 GB, seven slices, one job past each share
 #
 # Billing continues until scripts/stop.sh terminates the instance.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 auto=0
-if [[ "${1:-}" == "--yes" ]]; then
-  auto=1
-elif [[ -n "${1:-}" ]]; then
-  echo "usage: scripts/up.sh [--yes]" >&2
-  exit 1
-fi
+mig=0
+for arg in "$@"; do
+  case "$arg" in
+    --yes) auto=1 ;;
+    --mig) mig=1 ;;
+    *)
+      echo "usage: scripts/up.sh [--yes] [--mig]" >&2
+      exit 1
+      ;;
+  esac
+done
+run_mig() {
+  if [[ "$mig" -eq 1 ]]; then
+    "$@" --mig
+  else
+    "$@"
+  fi
+}
 
 missing=0
 if [[ -z "${LAMBDA_API_KEY:-}" ]]; then
@@ -48,8 +61,13 @@ echo "  1. Build the local Terraform provider if it is not already built"
 echo "  2. terraform init"
 echo "  3. terraform apply (create the instance, or reuse the one already in state)"
 echo "  4. deploy.sh, skipped when the node already has an allocatable GPU"
-echo "  5. validate.sh (require nvidia-smi, a Ready node, and nvidia.com/gpu)"
-echo "  6. install-queues.sh (install Kueue if needed and keep the queues loaded)"
+if [[ "$mig" -eq 1 ]]; then
+  echo "  5. validate.sh --mig (require seven nvidia.com/mig-1g.5gb slices)"
+  echo "  6. install-queues.sh --mig (4, 3, and 3 jobs; one per team stays queued)"
+else
+  echo "  5. validate.sh (require nvidia-smi, a Ready node, and nvidia.com/gpu)"
+  echo "  6. install-queues.sh (install Kueue if needed and keep the queues loaded)"
+fi
 echo
 
 config="${root}/terraform/dev.tfrc"
@@ -76,6 +94,16 @@ fi
 echo "==> Step 2/6: terraform init"
 terraform -chdir="${root}/terraform" init -backend=false
 
+if [[ "$mig" -eq 1 ]]; then
+  existing_id="$(terraform -chdir="${root}/terraform" output -raw instance_id 2>/dev/null || true)"
+  if [[ -n "$existing_id" && "$existing_id" != "null" ]]; then
+    echo "==> MIG instance ${existing_id} is already in state. Skipping the capacity check."
+  else
+    echo "==> MIG preflight: require the tfvars type to be a 1x A100 40 GB with capacity"
+    python3 "${root}/provisioning/lambda_api.py" mig-check --tfvars "${root}/terraform/terraform.tfvars"
+  fi
+fi
+
 apply_args=(-var "confirm_paid_instance=true")
 if [[ "$auto" -eq 1 ]]; then
   apply_args+=(-auto-approve)
@@ -86,15 +114,23 @@ fi
 terraform -chdir="${root}/terraform" apply "${apply_args[@]}"
 
 echo "==> Step 4/6: deploy.sh — install K3s and the GPU Operator unless they are already ready"
-if "${root}/scripts/validate.sh"; then
-  echo "Cluster already has nvidia-smi, a Ready node, and nvidia.com/gpu. Skipping deploy."
+if run_mig "${root}/scripts/validate.sh"; then
+  if [[ "$mig" -eq 1 ]]; then
+    echo "Cluster already has seven MIG slices. Skipping deploy."
+  else
+    echo "Cluster already has nvidia-smi, a Ready node, and nvidia.com/gpu. Skipping deploy."
+  fi
 else
-  "${root}/scripts/deploy.sh"
-  echo "==> Step 5/6: validate.sh — check GPU, node Ready, and allocatable nvidia.com/gpu"
-  "${root}/scripts/validate.sh"
+  run_mig "${root}/scripts/deploy.sh"
+  if [[ "$mig" -eq 1 ]]; then
+    echo "==> Step 5/6: validate.sh --mig — wait for seven nvidia.com/mig-1g.5gb slices"
+  else
+    echo "==> Step 5/6: validate.sh — check GPU, node Ready, and allocatable nvidia.com/gpu"
+  fi
+  run_mig "${root}/scripts/validate.sh"
 fi
 echo "==> Step 6/6: install-queues.sh — install Kueue and keep the three team queues loaded"
-"${root}/scripts/install-queues.sh"
+run_mig "${root}/scripts/install-queues.sh"
 
 ip="$(terraform -chdir="${root}/terraform" output -raw public_ip)"
 echo "==> forwarding the queue page to http://127.0.0.1:9411 and the API to https://127.0.0.1:6443"
@@ -127,7 +163,13 @@ echo "Open this address on this machine. It refreshes every 5 seconds:"
 echo "  http://127.0.0.1:9411"
 echo "Lambda's default firewall allows inbound SSH only, so http://${ip}:9411 does not answer from the internet."
 echo
-echo "One GPU job runs at a time. The other two teams stay queued. Finished jobs are submitted again, so the queues stay loaded."
+if [[ "$mig" -eq 1 ]]; then
+  echo "Team A runs 3 of 4 jobs. Teams B and C run 2 of 3. The extra job in each namespace stays suspended."
+  echo "On the instance: nvidia-smi -L    # one A100 and seven MIG 1g.5gb devices"
+  echo "Stop as soon as the three logs show a slice-sized vram_total."
+else
+  echo "One GPU job runs at a time. The other two teams stay queued. Finished jobs are submitted again, so the queues stay loaded."
+fi
 echo
 echo "kubectl on this machine must use the copied kubeconfig. A browser or curl to https://127.0.0.1:6443 has no client certificate, so the API returns Unauthorized."
 echo "  export KUBECONFIG=\"${root}/cluster/kubeconfig\""

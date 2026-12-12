@@ -117,6 +117,21 @@ scripts/up.sh
 
 `scripts/up.sh --yes` passes `-auto-approve`. Running it again reuses the instance in Terraform state, skips the install when the GPU is already allocatable, and does not start a second queue loader.
 
+### A100 MIG
+
+`scripts/up.sh --mig` partitions one A100 40 GB into seven slices. Team A submits 4 jobs and teams B and C submit 3. Kueue admits 3, 2, and 2, and the extra job in each namespace stays suspended. It does not launch an A10, an H100, or a GH200.
+
+List candidates first. This does not launch an instance. Pick the cheaper row that has a region, and put that `name` and region in `terraform.tfvars`.
+
+```bash
+.venv/bin/python provisioning/lambda_api.py mig-capacity
+scripts/up.sh --mig
+```
+
+`up.sh --mig` calls `mig-check` before the first apply and exits if that type and region are not in the candidate list. A later run reuses the instance already in Terraform state.
+
+On the instance, `nvidia-smi -L` lists one A100 and seven `MIG 1g.5gb` devices. `kubectl` shows `nvidia.com/mig-1g.5gb` allocatable `7`, and the three job logs report a `vram_total` of about 5 GB. The Lambda console still graphs one physical GPU. Run `scripts/stop.sh` when you have seen that. Details are in [a100-mig.md](a100-mig.md).
+
 When it finishes it prints the public IP, the hourly price, and this address:
 
 ```text
@@ -179,6 +194,7 @@ If this directory is gone while the instance is still running, terminate it from
 | Script | Effect |
 |---|---|
 | `scripts/up.sh` | Apply, install, validate, load the queues, open the tunnel. Adds a billed instance when state is empty |
+| `scripts/up.sh --mig` | Same path on a 1× A100 40 GB, partitioned into seven `1g.5gb` slices |
 | `scripts/stop.sh` | Close local SSH sessions and `terraform destroy -auto-approve` |
 | `scripts/deploy.sh` | Install K3s and the GPU Operator on the instance already in state |
 | `scripts/install-queues.sh` | Install Kueue and keep the three team jobs loaded |

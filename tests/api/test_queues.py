@@ -42,6 +42,51 @@ def test_loader_resubmits_one_job_and_leaves_the_others_suspended_as_kueue_left_
     assert document.count("suspend: true") == 1
 
 
+def test_mig_quotas_cover_seven_slices_without_borrowing():
+    quotas = (ROOT / "cluster/kueue/quotas-mig.yaml").read_text(encoding="utf-8")
+    assert quotas.count("nominalQuota: 3\n") == 1
+    assert quotas.count("nominalQuota: 2\n") == 2
+    assert quotas.count('name: nvidia.com/mig-1g.5gb\n') == 3
+    assert quotas.count("borrowingLimit: 0\n") == 9
+    assert quotas.count("nominalQuota: 8\n") == 3
+    assert quotas.count("nominalQuota: 40Gi\n") == 3
+    assert "nvidia.com/gpu\n" not in quotas
+
+
+def test_mig_jobs_submit_one_past_each_share_and_keep_the_memory_probe():
+    spec = importlib.util.spec_from_file_location("one_job", ROOT / "cluster/kueue/one_job.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    rendered = module.jobs_for_mig(JOBS)
+    assert rendered.count('nvidia.com/mig-1g.5gb: "1"') == 10
+    assert 'nvidia.com/gpu: "1"' not in rendered
+    assert rendered.count("torch.cuda.mem_get_info") == 10
+    assert rendered.count("namespace: team-a\n") == 4
+    assert rendered.count("namespace: team-b\n") == 3
+    assert rendered.count("namespace: team-c\n") == 3
+    assert rendered.count('cpu: "1"') == 20
+    assert rendered.count("memory: 4Gi") == 10
+    assert "host_mib = 24576" not in rendered
+    waiting = module.job_document(rendered, "team-a", "train-4")
+    assert "namespace: team-a\n" in waiting
+    assert "namespace: team-b" not in waiting
+    assert waiting.count("suspend: true") == 1
+    running = module.job_document(rendered, "team-b", "train-2")
+    assert "namespace: team-b\n" in running
+    assert 'nvidia.com/mig-1g.5gb: "1"' in running
+
+
+def test_mig_loader_resubmits_a_finished_team_while_other_slices_are_busy():
+    loader = (ROOT / "cluster/kueue/keep-loaded.sh").read_text(encoding="utf-8")
+    assert 'python3 "${here}/one_job.py" --mig' in loader
+    assert "count=4" in loader
+    assert "kueue.x-k8s.io/job-uid" in loader
+    assert "the other teams wait until it finishes" in loader
+    up = (ROOT / "scripts/up.sh").read_text(encoding="utf-8")
+    assert "mig-check --tfvars" in up
+    assert "Skipping the capacity check." in up
+
+
 def test_jobs_load_guest_agent_charts():
     assert "time.sleep(5)" not in JOBS
     assert JOBS.count("torch.cuda.mem_get_info") == 3
