@@ -19,18 +19,34 @@ current-context: default
 
 def test_versions_are_pinned():
     versions = bootstrap.load_versions()
-    assert versions["K3S_VERSION"] == "v1.37.3+k3s1"
+    assert versions["RKE2_VERSION"] == "v1.37.3+rke2r1"
+    assert "K3S_VERSION" not in versions
     assert versions["HELM_VERSION"] == "v3.19.4"
     assert versions["GPU_OPERATOR_VERSION"] == "v26.7.3"
+    assert versions["KUEUE_VERSION"] == "0.21.0"
+    assert versions["PYTORCH_IMAGE"] == "pytorch/pytorch:2.6.0-cuda12.6-cudnn9-runtime"
 
 
-def test_k3s_api_stays_reachable_by_pods_and_blocks_public_6443():
-    config = bootstrap.k3s_config_text()
+def test_rke2_api_stays_reachable_by_pods_and_blocks_public_6443_and_9345():
+    config = bootstrap.rke2_config_text()
     bootstrap.assert_api_is_local(config)
     assert 'tls-san:\n  - "127.0.0.1"' in config
     assert "bind-address" not in config
-    assert "traefik" in config
-    assert "servicelb" in config
+    assert "rke2-ingress-nginx" in config
+    assert "traefik" not in config
+    assert "servicelb" not in config
+    assert "canal" not in config
+    assert "coredns" not in config
+    script = (ROOT / "cluster/rke2/remote-install.sh").read_text(encoding="utf-8")
+    assert "https://get.rke2.io" in script
+    assert "get.k3s.io" not in script
+    assert "--dport 6443" in script
+    assert "--dport 9345" in script
+    assert "node-role.kubernetes.io/control-plane:NoSchedule-" in script
+    assert "node-role.kubernetes.io/etcd:NoExecute-" in script
+    cloud_init = (ROOT / "provisioning/cloud-init.yaml").read_text(encoding="utf-8")
+    assert "get.rke2.io" not in cloud_init
+    assert "get.k3s.io" not in cloud_init
 
 
 def test_localhost_bind_is_rejected():
@@ -54,6 +70,7 @@ def test_gpu_operator_values_keep_the_host_driver():
     values = (ROOT / "cluster/gpu-operator/values.yaml").read_text(encoding="utf-8")
     script = bootstrap.upload_values_script(values)
     assert "enabled: false" in script
+    assert "/var/lib/rancher/rke2/agent/etc/containerd/config.toml" in script
     assert "/run/k3s/containerd/containerd.sock" in script
     with pytest.raises(ClusterError):
         bootstrap.upload_values_script("driver:\n  enabled: true\n")
@@ -86,8 +103,11 @@ class FakeRunner:
         text = script or ""
         if text.startswith("nvidia-smi -L"):
             return "GPU 0: NVIDIA A10\n"
-        if "get.k3s.io" in text:
-            assert argv[-1] == "v1.37.3+k3s1"
+        if "get.rke2.io" in text:
+            if argv[-1] == "mig":
+                assert argv[-2] == "v1.37.3+rke2r1"
+            else:
+                assert argv[-1] == "v1.37.3+rke2r1"
             return "node Ready\n"
         if "GPU_OPERATOR_VALUES" in text:
             assert "enabled: false" in text
@@ -95,7 +115,7 @@ class FakeRunner:
         if "helm upgrade --install gpu-operator" in text:
             assert argv[-3:] == ["/tmp/gpu-operator-values.yaml", "v3.19.4", "v26.7.3"]
             return "deployed\n"
-        if "k3s.yaml" in text:
+        if "rke2.yaml" in text:
             return KUBECONFIG
         if "nvidia.com/mig.config=all-1g.5gb" in text:
             return ""
@@ -106,14 +126,14 @@ def test_install_logs_each_step(tmp_path: Path, capsys: pytest.CaptureFixture[st
     bootstrap.install(Host("203.0.113.10", "ubuntu", "/keys/id"), FakeRunner(), tmp_path / "kubeconfig")
     err = capsys.readouterr().err
     assert "==> ubuntu@203.0.113.10 checking GPU" in err
-    assert "==> installing K3s v1.37.3+k3s1" in err
+    assert "==> installing RKE2 v1.37.3+rke2r1" in err
     assert "==> uploading GPU Operator values" in err
     assert "==> installing GPU Operator v26.7.3" in err
     assert f"==> writing kubeconfig {tmp_path / 'kubeconfig'}" in err
     assert "finished in" in err
 
 
-def test_install_checks_the_gpu_before_k3s_and_writes_a_local_kubeconfig(tmp_path: Path):
+def test_install_checks_the_gpu_before_rke2_and_writes_a_local_kubeconfig(tmp_path: Path):
     runner = FakeRunner()
     destination = tmp_path / "kubeconfig"
     bootstrap.install(Host("203.0.113.10", "ubuntu", "/keys/id"), runner, destination)
@@ -122,7 +142,7 @@ def test_install_checks_the_gpu_before_k3s_and_writes_a_local_kubeconfig(tmp_pat
         "#!/usr/bin/env bash",
         "cat > /tmp/gpu-operator-values.yaml <<'GPU_OPERATOR_VALUES'",
         "#!/usr/bin/env bash",
-        "sudo cat /etc/rancher/k3s/k3s.yaml",
+        "sudo cat /etc/rancher/rke2/rke2.yaml",
     ]
     written = destination.read_text(encoding="utf-8")
     assert "server: https://127.0.0.1:6443" in written
@@ -152,17 +172,25 @@ def test_validate_requires_a_ready_node_and_a_gpu():
 def test_mig_install_labels_the_node_and_keeps_the_host_driver(tmp_path: Path):
     values = (ROOT / "cluster/gpu-operator/values-mig.yaml").read_text(encoding="utf-8")
     assert "strategy: mixed" in values
+    assert "/var/lib/rancher/rke2/agent/etc/containerd/config.toml" in values
+    assert "/run/k3s/containerd/containerd.sock" in values
     script = bootstrap.upload_values_script(values)
     assert "enabled: false" in script
     runner = FakeRunner()
     bootstrap.install(Host("203.0.113.10", "ubuntu", "/keys/id"), runner, tmp_path / "kubeconfig", mig=True)
     uploaded = next(call[1] for call in runner.calls if call[1] and "GPU_OPERATOR_VALUES" in call[1])
     assert "strategy: mixed" in uploaded
+    install = (ROOT / "cluster/rke2/remote-install.sh").read_text(encoding="utf-8")
+    assert install.index("systemctl stop rke2-server") < install.index("nvidia-smi -mig 1")
+    assert install.index("nvidia-smi -mig 1") < install.index("systemctl start nvidia-persistenced")
+    assert install.index("systemctl start nvidia-persistenced") < install.index("systemctl enable --now rke2-server")
+    assert "migManager:\n  enabled: false" in values
     label = bootstrap.LABEL_MIG_SCRIPT
-    assert label.index("systemctl stop lambda-guest-agent.service") < label.index(
-        "nvidia.com/mig.config=all-1g.5gb"
-    )
-    assert "systemctl start nvidia-persistenced" in label
+    assert "nvidia.com/mig.config=all-1g.5gb" in label
+    assert "nvidia.com/mig.config.state=success" in label
+    assert "nvidia-persistenced" not in label
+    rke2_call = next(call for call in runner.calls if call[1] and "get.rke2.io" in call[1])
+    assert rke2_call[0][-2:] == ["v1.37.3+rke2r1", "mig"]
     assert any(call[1] and "nvidia.com/mig.config=all-1g.5gb" in call[1] for call in runner.calls)
 
 

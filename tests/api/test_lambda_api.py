@@ -430,6 +430,7 @@ def test_cloud_init_does_not_install_kubernetes_or_open_the_api():
     assert text.startswith("#cloud-config\n")
     assert "\n  - docker\n" not in text
     assert "get.k3s.io" not in text
+    assert "get.rke2.io" not in text
     assert "6443" not in text
     assert "https://lambdalabs-guest-agent.s3.us-west-2.amazonaws.com/scripts/install.sh" in text
     assert "systemctl is-active --quiet lambda-guest-agent.service" in text

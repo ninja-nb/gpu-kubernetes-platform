@@ -20,7 +20,7 @@ Go provider  --HTTP-->  Lambda Cloud API
 one on-demand GPU instance (only after an approved apply)
     |
     v
-K3s + NVIDIA GPU Operator, then Kueue and three PyTorch jobs
+RKE2 + NVIDIA GPU Operator, then Kueue and three PyTorch jobs
 ```
 
 The provider is the lifecycle owner. Create, refresh, and destroy go through `lambda_instance`. A `local-exec` provisioner is not used to launch or terminate. An external data source is not used as a stand-in for that lifecycle.
@@ -47,9 +47,9 @@ There is no official Lambda Terraform provider. The community provider last publ
 
 ## Cluster on that instance
 
-The node is Ubuntu from Lambda's default image, which already has an NVIDIA driver. K3s is a single server. The API is reachable through an SSH tunnel rather than the public internet. The NVIDIA GPU Operator is pinned and told to use the host driver when `nvidia-smi` already works (`driver.enabled: false`). Kueue gives team A a nominal GPU quota of 1 and lets teams B and C borrow that GPU only while it is idle. PyTorch jobs request `nvidia.com/gpu: 1`. Pins are in `cluster/versions.env`. `scripts/up.sh` installs this stack after apply. `scripts/validate.sh` requires `nvidia-smi`, a Ready node, and allocatable `nvidia.com/gpu`.
+The node is Ubuntu from Lambda's default image, which already has an NVIDIA driver. RKE2 is a single server. The API is reachable through an SSH tunnel rather than the public internet. The NVIDIA GPU Operator is pinned and told to use the host driver when `nvidia-smi` already works (`driver.enabled: false`). Kueue gives team A a nominal GPU quota of 1 and lets teams B and C borrow that GPU only while it is idle. PyTorch jobs request `nvidia.com/gpu: 1`. Pins are in `cluster/versions.env`. `scripts/up.sh` installs this stack after apply. `scripts/validate.sh` requires `nvidia-smi`, a Ready node, and allocatable `nvidia.com/gpu`.
 
-Adding workers means more `lambda_instance` resources that join the existing K3s server. The operator and Kueue stay cluster-scoped. This repository is the single-node version of that design.
+Adding workers means more `lambda_instance` resources that join the existing RKE2 server. The operator and Kueue stay cluster-scoped. This repository is the single-node version of that design.
 
 `scripts/up.sh --mig` is a separate profile for one A100 40 GB. The GPU Operator uses `mig.strategy: mixed` and the node label `nvidia.com/mig.config=all-1g.5gb`, so Kubernetes advertises seven `nvidia.com/mig-1g.5gb` devices. Team quotas are 3, 2, and 2 slices, with no borrowing. Team A submits 4 jobs and teams B and C submit 3, each asking for one slice, so one job per team stays suspended. The A10 time-share path stays the default. The plan and the checks are in [a100-mig.md](a100-mig.md).
 

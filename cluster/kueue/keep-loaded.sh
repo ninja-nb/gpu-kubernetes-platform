@@ -17,7 +17,7 @@ log_file="/var/log/gpu-kubernetes-platform-load.log"
 page="${here}/queue_page.py"
 
 kctl() {
-  k3s kubectl "$@"
+  sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml "$@"
 }
 
 # Apply one team's Job. The other documents stay untouched, so their suspend

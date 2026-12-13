@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Require a working GPU, a Ready K3s node, and allocatable nvidia.com/gpu.
+# Require a working GPU, a Ready RKE2 node, and allocatable nvidia.com/gpu.
 # Waits up to three minutes for the device plugin to publish the GPU.
 # With --mig, wait up to ten minutes for seven nvidia.com/mig-1g.5gb slices.
 # Does not launch or terminate an instance.

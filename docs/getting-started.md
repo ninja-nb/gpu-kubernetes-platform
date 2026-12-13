@@ -2,7 +2,7 @@
 
 Runbook for a clean checkout. The short overview is the [repository README](../README.md).
 
-Single-node prototype of a GPU Kubernetes platform on [Lambda Cloud](https://docs.lambda.com/api/cloud). It provisions one GPU instance, installs K3s and the NVIDIA GPU Operator, and keeps three Kueue team queues loaded with PyTorch jobs.
+Single-node prototype of a GPU Kubernetes platform on [Lambda Cloud](https://docs.lambda.com/api/cloud). It provisions one GPU instance, installs RKE2 and the NVIDIA GPU Operator, and keeps three Kueue team queues loaded with PyTorch jobs.
 
 This is not a highly available cluster. The first version is one GPU instance that can later gain worker nodes.
 
@@ -107,7 +107,7 @@ make test
 
 ### 6. Launch
 
-`scripts/up.sh` builds the provider if needed, launches one billed instance (or reuses the one already in state), installs K3s, the GPU Operator, and Kueue, checks the GPU, and forwards the queue page to this machine. The first run takes several minutes. The GPU Operator wait can take up to 15 minutes. Without `--yes`, Terraform asks you to type `yes` before apply.
+`scripts/up.sh` builds the provider if needed, launches one billed instance (or reuses the one already in state), installs RKE2, the GPU Operator, and Kueue, checks the GPU, and forwards the queue page to this machine. The first run takes several minutes. The GPU Operator wait can take up to 15 minutes. Without `--yes`, Terraform asks you to type `yes` before apply.
 
 ```bash
 export LAMBDA_API_KEY="..."
@@ -149,12 +149,12 @@ export KUBECONFIG="$PWD/cluster/kubeconfig"
 kubectl get nodes
 ```
 
-On the instance, `sudo k3s kubectl` is enough:
+On the instance, `sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml` is enough:
 
 ```bash
 ssh -i "$SSH_IDENTITY" ubuntu@"$(terraform -chdir=terraform output -raw public_ip)"
-sudo k3s kubectl get clusterqueues
-sudo k3s kubectl get workloads,jobs -A
+sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get clusterqueues
+sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get workloads,jobs -A
 ```
 
 ### 7. Stop
@@ -196,7 +196,7 @@ If this directory is gone while the instance is still running, terminate it from
 | `scripts/up.sh` | Apply, install, validate, load the queues, open the tunnel. Adds a billed instance when state is empty |
 | `scripts/up.sh --mig` | Same path on a 1× A100 40 GB, partitioned into seven `1g.5gb` slices |
 | `scripts/stop.sh` | Close local SSH sessions and `terraform destroy -auto-approve` |
-| `scripts/deploy.sh` | Install K3s and the GPU Operator on the instance already in state |
+| `scripts/deploy.sh` | Install RKE2 and the GPU Operator on the instance already in state |
 | `scripts/install-queues.sh` | Install Kueue and keep the three team jobs loaded |
 | `scripts/validate.sh` | Require `nvidia-smi`, a Ready node, and allocatable `nvidia.com/gpu` |
 | `scripts/destroy.sh` | Refuses to terminate. Use `scripts/stop.sh` |
@@ -212,13 +212,13 @@ provisioning/lambda_api.py          API client and preflight CLI
 terraform/                          root module
 terraform/modules/lambda-instance/  one GPU instance
 terraform/provider/                 Go provider
-cluster/                            K3s, GPU Operator, Kueue, and the queue page
+cluster/                            RKE2, GPU Operator, Kueue, and the queue page
 scripts/up.sh                       apply, deploy, validate, and keep the queues loaded
 scripts/stop.sh                     terraform destroy
 tests/api/                          mocked API and cluster install tests
 tests/terraform/run.sh              mocked Go tests
 docs/installation.md                provider build and credential notes
-docs/provisioning-flow.md           launch, driver, K3s, and queue flow
+docs/provisioning-flow.md           launch, driver, RKE2, and queue flow
 docs/architecture.md                provider, cluster, and quota design
 docs/getting-started.md             this runbook
 ```

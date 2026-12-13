@@ -56,4 +56,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y shellcheck
-      - run: shellcheck scripts/*.sh cluster/k3s/*.sh cluster/gpu-operator/*.sh terraform/provider/install-local.sh tests/terraform/run.sh
+      - run: shellcheck scripts/*.sh cluster/rke2/*.sh cluster/gpu-operator/*.sh terraform/provider/install-local.sh tests/terraform/run.sh

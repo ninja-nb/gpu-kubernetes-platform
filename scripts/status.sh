@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Show nvidia-smi and the K3s node on the existing instance. Does not change it.
+# Show nvidia-smi and the RKE2 node on the existing instance. Does not change it.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

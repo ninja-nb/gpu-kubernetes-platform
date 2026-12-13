@@ -6,11 +6,16 @@ import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LISTEN = ("0.0.0.0", 9411)
-K3S = "/usr/local/bin/k3s"
+KUBECTL = (
+    "sudo",
+    "/var/lib/rancher/rke2/bin/kubectl",
+    "--kubeconfig",
+    "/etc/rancher/rke2/rke2.yaml",
+)
 SECTIONS = (
-    ("Cluster queues", [K3S, "kubectl", "get", "clusterqueues", "-o", "wide"]),
-    ("Workloads", [K3S, "kubectl", "get", "workloads", "-A", "-o", "wide"]),
-    ("Jobs", [K3S, "kubectl", "get", "jobs", "-A", "-o", "wide"]),
+    ("Cluster queues", [*KUBECTL, "get", "clusterqueues", "-o", "wide"]),
+    ("Workloads", [*KUBECTL, "get", "workloads", "-A", "-o", "wide"]),
+    ("Jobs", [*KUBECTL, "get", "jobs", "-A", "-o", "wide"]),
 )
 
 

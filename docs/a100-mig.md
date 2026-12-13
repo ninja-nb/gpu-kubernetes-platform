@@ -14,7 +14,7 @@ Launch only after `instance-types` shows capacity, and terminate the instance wh
 flowchart TD
   preflight["instance-types: 1x A100 40GB with capacity"]
   launch["terraform apply: one instance"]
-  k3s["K3s plus GPU Operator, host driver left in place"]
+  k3s["RKE2 plus GPU Operator, host driver left in place"]
   label["label node nvidia.com/mig.config=all-1g.5gb"]
   slices["device plugin advertises 7 of nvidia.com/mig-1g.5gb"]
   queues["Kueue quotas 3 plus 2 plus 2 slices"]
@@ -27,7 +27,7 @@ flowchart TD
 
 The sharing model changes from taking turns on one device to owning slices of one card.
 
-- The GPU Operator MIG strategy is `mixed`. The host driver stays (`driver.enabled: false` in [cluster/gpu-operator/values.yaml](../cluster/gpu-operator/values.yaml)). After Helm, the node is labeled `nvidia.com/mig.config=all-1g.5gb`. The operator’s built-in profile enables MIG and creates seven `1g.5gb` instances. That profile is the A100 40 GB one. `1g.10gb` is the 80 GB / H100 profile and will not apply here. `mixed` publishes each slice as `nvidia.com/mig-1g.5gb`. `single` publishes those same slices as `nvidia.com/gpu`.
+- The GPU Operator MIG strategy is `mixed`. The host driver stays (`driver.enabled: false` in [cluster/gpu-operator/values.yaml](../cluster/gpu-operator/values.yaml)). Before RKE2 starts, the host enables MIG and creates seven `1g.5gb` instances. That profile is the A100 40 GB one. `1g.10gb` is the 80 GB / H100 profile and will not apply here. After Helm, the node is labeled `nvidia.com/mig.config=all-1g.5gb`. The MIG manager stays disabled so it does not reset the GPU once Kubernetes is up. `mixed` publishes each slice as `nvidia.com/mig-1g.5gb`. `single` publishes those same slices as `nvidia.com/gpu`.
 - Kubernetes stops advertising `nvidia.com/gpu`. It advertises `nvidia.com/mig-1g.5gb: 7`. Each slice has its own memory and compute, and the pods run together.
 - Kueue’s covered resource becomes `nvidia.com/mig-1g.5gb`. Nominal quota is the whole card: team A 3, team B 2, team C 2. Each of those resources sets `borrowingLimit: 0`. An empty limit would let a queue borrow unused slices from the other teams. Each team also gets its own 8 CPU and 40Gi, so the seven admitted pods are not stuck on the old shared 8 CPU and 48Gi.
 - Each job’s limit changes from `nvidia.com/gpu: 1` to `nvidia.com/mig-1g.5gb: 1`. The MIG copies also request 1 CPU and 4Gi, and they allocate 1Gi of host RAM, so seven admitted pods fit on the instance. The script still sizes the extra tensor from `torch.cuda.mem_get_info()`, so a ~5 GB slice is enough. The two fixed 8192×8192 matrices are about 256 MiB each and fit before that hold.
@@ -40,7 +40,7 @@ The queue page already prints queues, workloads, and jobs, so it will show three
 
 1. `instance-types` is filtered to rows with `gpus: 1`, an A100 40 GB `gpu_description` (SXM or PCIe), a non-empty `regions_with_capacity_available`, and enough host (at least 26 vCPUs and 160 GiB) for the seven admitted pods. H100, GH200, A10, 80 GB, and any multi-GPU row are dropped. If both A100 shapes have capacity, either is fine; pick the cheaper one. If none have capacity, stop. Nothing is launched.
 2. `terraform.tfvars` is set to that `name` and one region from that row. `scripts/up.sh --mig` lists types again and exits before the first apply if that type no longer has capacity in that region. A later run reuses the instance already in Terraform state and does not require the type to still show free capacity. Launch and terminate stay in the Go provider. No provider change.
-3. Install is the current K3s plus GPU Operator path, with the MIG values and the node label after Helm. Partitioning resets the GPU once. The Lambda guest agent is stopped before that label, because its telegraf process holds the card open and the driver will not reset the GPU while a client has it. `nvidia-persistenced` is started before the device plugin. The guest agent is started again only after seven slices are allocatable. Jobs start after that.
+3. Install partitions the A100 into seven `1g.5gb` slices before RKE2 starts. The guest agent, `nvidia-persistenced`, and any Kubernetes process are stopped first, because the driver will not reset the GPU while a client has it open. Persistence mode is turned back on only after the seven slices exist, and only then does RKE2 start. Helm uses the MIG values. The node label is applied after that and does not reset the GPU. The guest agent is started again only after seven slices are allocatable. Jobs start after that.
 4. Kueue admits 3 jobs for team A, 2 for team B, and 2 for team C. The scheduler places those seven pods on the seven devices. `train-4` in team A and `train-3` in teams B and C stay suspended. Admitted counts are the share. The suspended job is past that share.
 5. On the queue page, admitted workloads are 3, 2, and 2, and each queue has one pending workload. When you have seen that, run `scripts/stop.sh`. Shutdown inside the guest does not stop billing. A short look is about $1.99 for the hour.
 

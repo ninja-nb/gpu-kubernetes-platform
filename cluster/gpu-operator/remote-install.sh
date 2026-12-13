@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run on the GPU instance after K3s is Ready. Uses the host NVIDIA driver.
+# Run on the GPU instance after RKE2 is Ready. Uses the host NVIDIA driver.
 set -euo pipefail
 
 values_file="${1:?values file}"
@@ -33,7 +33,7 @@ sudo helm upgrade --install gpu-operator nvidia/gpu-operator \
   --create-namespace \
   --version "$operator_version" \
   --values "$values_file" \
-  --kubeconfig /etc/rancher/k3s/k3s.yaml \
+  --kubeconfig /etc/rancher/rke2/rke2.yaml \
   --wait \
   --timeout 15m &
 helm_pid=$!

@@ -1,6 +1,7 @@
 # Lambda's image already has the NVIDIA driver. Leave it in place.
-# The node label nvidia.com/mig.config=all-1g.5gb creates seven 1g.5gb
-# slices. mixed publishes each slice as nvidia.com/mig-1g.5gb.
+# The host creates seven 1g.5gb slices before RKE2 starts. mixed publishes
+# each slice as nvidia.com/mig-1g.5gb. The MIG manager stays off so it
+# cannot reset the GPU after Kubernetes is up.
 # single publishes those same slices as nvidia.com/gpu.
 # This file is used only by scripts/up.sh --mig. The default values.yaml
 # leaves the GPU whole.
@@ -9,7 +10,7 @@ driver:
 toolkit:
   env:
     - name: CONTAINERD_CONFIG
-      value: /var/lib/rancher/k3s/agent/etc/containerd/config.toml
+      value: /var/lib/rancher/rke2/agent/etc/containerd/config.toml
     - name: CONTAINERD_SOCKET
       value: /run/k3s/containerd/containerd.sock
     - name: RUNTIME_CONFIG_SOURCE
@@ -17,4 +18,4 @@ toolkit:
 mig:
   strategy: mixed
 migManager:
-  enabled: true
+  enabled: false

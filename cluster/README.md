@@ -1,8 +1,8 @@
 # Cluster
 
-K3s, the NVIDIA GPU Operator, and Kueue, installed over SSH onto the instance Terraform already created. Files in this directory do not launch or terminate instances. `scripts/up.sh` does the launch and then calls the installers. `scripts/stop.sh` destroys the instance.
+RKE2, the NVIDIA GPU Operator, and Kueue, installed over SSH onto the instance Terraform already created. Files in this directory do not launch or terminate instances. `scripts/up.sh` does the launch and then calls the installers. `scripts/stop.sh` destroys the instance.
 
-K3s is pinned in `versions.env`. The API listens on the node so pods can reach the cluster service, and port 6443 is dropped for every other source. Use the SSH tunnel for kubectl. Traefik and ServiceLB are disabled. The GPU Operator chart is pinned and installed with `driver.enabled: false` because the Lambda image already has the driver. The toolkit is pointed at K3s' containerd socket.
+RKE2 is pinned in `versions.env`. The API listens on the node so pods can reach the cluster service, and port 6443 is dropped for every other source. Use the SSH tunnel for kubectl. Traefik and ServiceLB are disabled. The GPU Operator chart is pinned and installed with `driver.enabled: false` because the Lambda image already has the driver. The toolkit is pointed at RKE2's containerd socket.
 
 ```bash
 export LAMBDA_API_KEY="..."

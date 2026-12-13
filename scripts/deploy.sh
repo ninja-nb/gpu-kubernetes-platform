@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install K3s and the GPU Operator on the instance Terraform already created.
+# Install RKE2 and the GPU Operator on the instance Terraform already created.
 # This does not launch or terminate an instance.
 set -euo pipefail
 

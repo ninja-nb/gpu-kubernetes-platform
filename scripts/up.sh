@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Launch or refresh the billed Lambda instance, install K3s and the GPU Operator,
+# Launch or refresh the billed Lambda instance, install RKE2 and the GPU Operator,
 # then require a Ready node with an allocatable GPU.
 # Safe to run again: Terraform reuses the instance in state, deploy is skipped
 # when validate already passes, and the queue loader is not started twice.
@@ -113,7 +113,7 @@ else
 fi
 terraform -chdir="${root}/terraform" apply "${apply_args[@]}"
 
-echo "==> Step 4/6: deploy.sh — install K3s and the GPU Operator unless they are already ready"
+echo "==> Step 4/6: deploy.sh — install RKE2 and the GPU Operator unless they are already ready"
 if run_mig "${root}/scripts/validate.sh"; then
   if [[ "$mig" -eq 1 ]]; then
     echo "Cluster already has seven MIG slices. Skipping deploy."
@@ -177,8 +177,8 @@ echo "  kubectl get nodes"
 echo
 echo "The same view over SSH:"
 echo "  ssh -i \"${SSH_IDENTITY}\" ${SSH_USER:-ubuntu}@${ip}"
-echo "  sudo k3s kubectl get clusterqueues"
-echo "  sudo k3s kubectl get workloads,jobs -A"
+echo "  sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get clusterqueues"
+echo "  sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get workloads,jobs -A"
 echo "  sudo tail -f /var/log/gpu-kubernetes-platform-load.log"
 echo
 echo "The load those jobs create (GPU, VRAM, CPU, memory, Ethernet), sampled every 5 seconds:"

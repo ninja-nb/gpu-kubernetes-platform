@@ -1,9 +1,9 @@
-"""Install K3s and the GPU Operator on an existing Lambda instance.
+"""Install RKE2 and the GPU Operator on an existing Lambda instance.
 
 Terraform owns launch and terminate. This module only SSHes to an instance
 that is already active. kubectl uses an SSH tunnel to 127.0.0.1. The API
-listens on the node so pods can reach it, and port 6443 is firewalled against
-other sources. Nothing here calls the Lambda API.
+listens on the node so pods can reach it, and ports 6443 and 9345 are firewalled
+against other sources. Nothing here calls the Lambda API.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from typing import Callable, Mapping
 
 ROOT = Path(__file__).resolve().parents[1]
 CLUSTER = ROOT / "cluster"
-K3S_INSTALL = CLUSTER / "k3s" / "remote-install.sh"
+RKE2_INSTALL = CLUSTER / "rke2" / "remote-install.sh"
 GPU_VALUES = CLUSTER / "gpu-operator" / "values.yaml"
 GPU_VALUES_MIG = CLUSTER / "gpu-operator" / "values-mig.yaml"
 GPU_INSTALL = CLUSTER / "gpu-operator" / "remote-install.sh"
@@ -51,7 +51,7 @@ def load_versions(path: Path = VERSIONS) -> dict[str, str]:
             continue
         key, value = line.split("=", 1)
         values[key.strip()] = value.strip()
-    required = ("K3S_VERSION", "HELM_VERSION", "GPU_OPERATOR_VERSION")
+    required = ("RKE2_VERSION", "HELM_VERSION", "GPU_OPERATOR_VERSION")
     missing = [key for key in required if not values.get(key)]
     if missing:
         raise ClusterError(f"missing version pins: {', '.join(missing)}")
@@ -80,22 +80,22 @@ def ssh_argv(host: Host) -> list[str]:
     ]
 
 
-def k3s_config_text() -> str:
-    script = K3S_INSTALL.read_text(encoding="utf-8")
+def rke2_config_text() -> str:
+    script = RKE2_INSTALL.read_text(encoding="utf-8")
     match = re.search(r"cat >\"\$tmp_config\" <<'EOF'\n(.*?)\nEOF", script, re.DOTALL)
     if match is None:
-        raise ClusterError("k3s config block is missing")
+        raise ClusterError("rke2 config block is missing")
     return match.group(1) + "\n"
 
 
 def assert_api_is_local(config: str) -> None:
     if "bind-address:" in config:
-        raise ClusterError("k3s bind-address must stay unset so pods can reach the API service")
+        raise ClusterError("rke2 bind-address must stay unset so pods can reach the API service")
     if "127.0.0.1" not in config:
-        raise ClusterError("k3s certificate must include 127.0.0.1 for the SSH tunnel")
-    script = K3S_INSTALL.read_text(encoding="utf-8")
-    if "--dport 6443" not in script or "-j DROP" not in script:
-        raise ClusterError("public access to the Kubernetes API port must be dropped")
+        raise ClusterError("rke2 certificate must include 127.0.0.1 for the SSH tunnel")
+    script = RKE2_INSTALL.read_text(encoding="utf-8")
+    if "--dport 6443" not in script or "--dport 9345" not in script or "-j DROP" not in script:
+        raise ClusterError("public access to the Kubernetes API and supervisor ports must be dropped")
 
 
 def rewrite_kubeconfig(raw: str, server: str = API_SERVER) -> str:
@@ -193,7 +193,7 @@ def install(
     mig: bool = False,
 ) -> str:
     pins = dict(versions or load_versions())
-    config = k3s_config_text()
+    config = rke2_config_text()
     assert_api_is_local(config)
     values_path = GPU_VALUES_MIG if mig else GPU_VALUES
     values = values_path.read_text(encoding="utf-8")
@@ -207,10 +207,11 @@ def install(
         return probe
 
     _step(host, "checking GPU", check_gpu)
+    rke2_args = (pins["RKE2_VERSION"], "mig") if mig else (pins["RKE2_VERSION"],)
     _step(
         host,
-        f"installing K3s {pins['K3S_VERSION']}",
-        lambda: _run(runner, host, K3S_INSTALL.read_text(encoding="utf-8"), 600, (pins["K3S_VERSION"],)),
+        f"installing RKE2 {pins['RKE2_VERSION']}",
+        lambda: _run(runner, host, RKE2_INSTALL.read_text(encoding="utf-8"), 600, rke2_args),
     )
     _step(host, "uploading GPU Operator values", lambda: _run(runner, host, upload_values_script(values), 30))
     _step(
@@ -228,7 +229,7 @@ def install(
         _step(host, "labeling the node for seven 1g.5gb slices", lambda: _run(runner, host, LABEL_MIG_SCRIPT, 60))
 
     def write_kubeconfig() -> str:
-        raw = _run(runner, host, "sudo cat /etc/rancher/k3s/k3s.yaml\n", 30)
+        raw = _run(runner, host, "sudo cat /etc/rancher/rke2/rke2.yaml\n", 30)
         kubeconfig = rewrite_kubeconfig(raw)
         kubeconfig_path.parent.mkdir(parents=True, exist_ok=True)
         kubeconfig_path.write_text(kubeconfig, encoding="utf-8")
@@ -260,7 +261,7 @@ def validate_report_ok(fields: Mapping[str, str], mig: bool = False) -> None:
     if fields["nvidia_smi"] != "ok":
         raise ClusterError("nvidia-smi failed")
     if fields["node_ready"] != "true":
-        raise ClusterError("k3s node is not Ready")
+        raise ClusterError("rke2 node is not Ready")
     if mig:
         if fields.get("mig_listed") != "true":
             raise ClusterError("nvidia-smi did not list MIG devices")
@@ -288,7 +289,7 @@ else
   echo "nvidia_smi=failed"
   exit 1
 fi
-if sudo k3s kubectl get nodes --no-headers | grep -q ' Ready'; then
+if sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes --no-headers | grep -q ' Ready'; then
   echo "node_ready=true"
 else
   echo "node_ready=false"
@@ -297,7 +298,7 @@ fi
 # The device plugin pod can be Running before kubelet publishes nvidia.com/gpu.
 gpus="0"
 for attempt in $(seq 1 18); do
-  gpus="$(sudo k3s kubectl get nodes -o jsonpath='{.items[0].status.allocatable.nvidia\\.com/gpu}' 2>/dev/null || true)"
+  gpus="$(sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes -o jsonpath='{.items[0].status.allocatable.nvidia\\.com/gpu}' 2>/dev/null || true)"
   gpus="${gpus:-0}"
   echo "gpu_allocatable_check=${gpus} attempt=${attempt}"
   if [[ "$gpus" =~ ^[0-9]+$ ]] && [[ "$gpus" -ge 1 ]]; then
@@ -309,24 +310,20 @@ echo "gpu_allocatable=${gpus:-0}"
 """
 
 LABEL_MIG_SCRIPT = """set -euo pipefail
-# telegraf in the Lambda guest agent runs nvidia-smi. The driver will not
-# reset the GPU for a MIG mode change while that client has the card open.
-if systemctl cat lambda-guest-agent.service >/dev/null 2>&1; then
-  sudo systemctl stop lambda-guest-agent.service
-fi
-# The device plugin stays crash-looping until the persistence daemon is up.
-sudo systemctl start nvidia-persistenced
-node="$(sudo k3s kubectl get nodes -o jsonpath='{.items[0].metadata.name}')"
+# The seven slices already exist. This label only records that profile.
+# The MIG manager is disabled, so nothing here resets the GPU.
+node="$(sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes -o jsonpath='{.items[0].metadata.name}')"
 if [[ -z "$node" ]]; then
   echo "no node to label" >&2
   exit 1
 fi
-sudo k3s kubectl label node "$node" --overwrite nvidia.com/mig.config=all-1g.5gb
+sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml label node "$node" --overwrite nvidia.com/mig.config=all-1g.5gb
+sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml label node "$node" --overwrite nvidia.com/mig.config.state=success
 """
 
 # MIG configuration resets the GPU. Wait longer than the whole-GPU check.
 VALIDATE_MIG_SCRIPT = """set -euo pipefail
-if sudo k3s kubectl get nodes --no-headers | grep -q ' Ready'; then
+if sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes --no-headers | grep -q ' Ready'; then
   echo "node_ready=true"
 else
   echo "node_ready=false"
@@ -342,8 +339,8 @@ for attempt in $(seq 1 60); do
   else
     listed=false
   fi
-  state="$(sudo k3s kubectl get nodes -o jsonpath='{.items[0].metadata.labels.nvidia\\.com/mig\\.config\\.state}' 2>/dev/null || true)"
-  slices="$(sudo k3s kubectl get nodes -o jsonpath='{.items[0].status.allocatable.nvidia\\.com/mig-1g\\.5gb}' 2>/dev/null || true)"
+  state="$(sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes -o jsonpath='{.items[0].metadata.labels.nvidia\\.com/mig\\.config\\.state}' 2>/dev/null || true)"
+  slices="$(sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes -o jsonpath='{.items[0].status.allocatable.nvidia\\.com/mig-1g\\.5gb}' 2>/dev/null || true)"
   slices="${slices:-0}"
   echo "mig_check listed=${listed} state=${state:-missing} slices=${slices} attempt=${attempt}"
   if [[ "$listed" == true && "$state" == "success" && "$slices" == "7" ]]; then
@@ -378,7 +375,7 @@ def validate(host: Host, runner: Runner, mig: bool = False) -> dict[str, str]:
 
 
 def status_text(host: Host, runner: Runner) -> str:
-    remote = "nvidia-smi -L; if command -v k3s >/dev/null 2>&1; then sudo k3s kubectl get nodes; else echo 'k3s=not-installed'; fi\n"
+    remote = "nvidia-smi -L; if command -v rke2 >/dev/null 2>&1; then sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes; else echo 'rke2=not-installed'; fi\n"
     return _run(runner, host, remote, 60)
 
 
@@ -394,16 +391,16 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--host", required=True)
     common.add_argument("--user", default="ubuntu")
     common.add_argument("--identity", required=True)
-    parser = argparse.ArgumentParser(description="Install K3s and the GPU Operator over SSH. Does not launch instances.")
+    parser = argparse.ArgumentParser(description="Install RKE2 and the GPU Operator over SSH. Does not launch instances.")
     sub = parser.add_subparsers(dest="command", required=True)
     install_parser = sub.add_parser(
         "install",
         parents=[common],
-        help="Install K3s and the GPU Operator on an existing instance",
+        help="Install RKE2 and the GPU Operator on an existing instance",
     )
     install_parser.add_argument("--kubeconfig", default=str(DEFAULT_KUBECONFIG))
     install_parser.add_argument("--mig", action="store_true", help="Partition one A100 40 GB into seven 1g.5gb slices")
-    sub.add_parser("status", parents=[common], help="Show the GPU and the K3s node")
+    sub.add_parser("status", parents=[common], help="Show the GPU and the RKE2 node")
     validate_parser = sub.add_parser("validate", parents=[common], help="Require nvidia-smi, a Ready node, and a GPU")
     validate_parser.add_argument("--mig", action="store_true", help="Require seven nvidia.com/mig-1g.5gb slices")
     return parser

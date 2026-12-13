@@ -16,19 +16,23 @@ if [[ "$profile" == "mig" ]]; then
   quotas="${here}/quotas-mig.yaml"
 fi
 
+kctl() {
+  sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml "$@"
+}
+
 echo "installing kueue ${kueue_version}"
 sudo helm upgrade --install kueue "oci://registry.k8s.io/kueue/charts/kueue" \
   --version "${kueue_version}" \
   --namespace kueue-system \
   --create-namespace \
   --values "${here}/values.yaml" \
-  --kubeconfig /etc/rancher/k3s/k3s.yaml \
+  --kubeconfig /etc/rancher/rke2/rke2.yaml \
   --wait \
   --timeout 5m
 echo "waiting for kueue-controller-manager"
-sudo k3s kubectl wait deploy/kueue-controller-manager -n kueue-system --for=condition=available --timeout=5m
+kctl wait deploy/kueue-controller-manager -n kueue-system --for=condition=available --timeout=5m
 echo "applying ${profile} cohort"
-sudo k3s kubectl apply -f "${quotas}"
+kctl apply -f "${quotas}"
 echo "submitting team training jobs"
 if [[ "$profile" == "mig" ]]; then
   # Apply one missing Job at a time. Applying the whole file sets suspend: true
@@ -41,27 +45,27 @@ if [[ "$profile" == "mig" ]]; then
     fi
     for i in $(seq 1 "$count"); do
       name="train-${i}"
-      if sudo k3s kubectl -n "$ns" get job "$name" >/dev/null 2>&1; then
+      if kctl -n "$ns" get job "$name" >/dev/null 2>&1; then
         echo "${ns}/${name} already present"
         continue
       fi
-      python3 "${here}/one_job.py" --mig "${root}/workloads/teams.yaml" "$ns" "$name" | sudo k3s kubectl apply -f -
+      python3 "${here}/one_job.py" --mig "${root}/workloads/teams.yaml" "$ns" "$name" | kctl apply -f -
     done
   done
 else
   present=0
   for ns in team-a team-b team-c; do
-    if sudo k3s kubectl -n "$ns" get job train >/dev/null 2>&1; then
+    if kctl -n "$ns" get job train >/dev/null 2>&1; then
       present=$((present + 1))
     fi
   done
   if [[ "$present" -eq 3 ]]; then
     echo "team jobs already present"
   else
-    sudo k3s kubectl apply -f "${jobs}"
+    kctl apply -f "${jobs}"
   fi
 fi
 echo "workloads:"
-sudo k3s kubectl get workloads -A
+kctl get workloads -A
 echo "jobs:"
-sudo k3s kubectl get jobs -A
+kctl get jobs -A
