@@ -46,6 +46,8 @@ echo "==> ${remote} installing Kueue ${kueue_version}"
 tar -C "${root}/cluster" -czf - kueue workloads | ssh "${ssh_opts[@]}" "$remote" \
   "rm -rf /tmp/gpu-kubernetes-platform && mkdir -p /tmp/gpu-kubernetes-platform && tar -xzf - -C /tmp/gpu-kubernetes-platform && bash /tmp/gpu-kubernetes-platform/kueue/remote-install.sh ${kueue_version} ${profile}"
 echo "==> ${remote} starting continuous queue load"
+# loader_args is read on this machine and sent in the remote command on purpose.
+# shellcheck disable=SC2029
 tar -C "${root}/cluster" -czf - kueue workloads | ssh "${ssh_opts[@]}" "$remote" \
   "cat > /tmp/gpu-kubernetes-platform-load.tgz && sudo mkdir -p /var/lib/gpu-kubernetes-platform && sudo tar -xzf /tmp/gpu-kubernetes-platform-load.tgz -C /var/lib/gpu-kubernetes-platform && sudo bash /var/lib/gpu-kubernetes-platform/kueue/keep-loaded.sh ${loader_args[*]}"
 echo "Queue page is listening on the instance at 127.0.0.1:9411. Lambda does not accept public traffic on port 9411."

@@ -5,6 +5,7 @@
 # minutes: GPU utilization, VRAM, host CPU, host memory, and Ethernet.
 # The agent samples every 5s, so the loop does not sleep between GPU steps.
 # This instance has no InfiniBand, so that chart stays empty.
+# Kueue charges the GPU from resources.requests. A limit alone is not charged.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -96,6 +97,7 @@ spec:
             requests:
               cpu: "8"
               memory: 32Gi
+              nvidia.com/gpu: "1"
             limits:
               cpu: "8"
               memory: 40Gi
@@ -192,6 +194,7 @@ spec:
             requests:
               cpu: "8"
               memory: 32Gi
+              nvidia.com/gpu: "1"
             limits:
               cpu: "8"
               memory: 40Gi
@@ -288,6 +291,7 @@ spec:
             requests:
               cpu: "8"
               memory: 32Gi
+              nvidia.com/gpu: "1"
             limits:
               cpu: "8"
               memory: 40Gi

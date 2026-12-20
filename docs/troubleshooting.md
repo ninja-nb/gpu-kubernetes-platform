@@ -34,8 +34,9 @@ State holds the instance id, addresses, and user data. It does not need to hold 
 
 ## GPU, Kubernetes, and Kueue
 
-* `nvidia-smi` fails on the host: stop before installing K3s. Lambda's image is expected to already have a driver.
-* The node has no `nvidia.com/gpu`: the device plugin or the container toolkit integration failed. Do not install a second driver on top of a working host driver.
+* `nvidia-smi` fails on the host: stop before installing RKE2. Lambda's image is expected to already have a driver.
+* The driver is older than 580: the install stops. This repo does not replace the Lambda driver.
+* `gpucluster/gpu-cluster` is not ready, or no ResourceSlice lists a GPU device: the DRA driver or the container toolkit integration failed. DRA devices do not appear in `node.status.allocatable`. Do not install a second driver on top of a working host driver.
 * A GPU container exits before its process starts: check for a container-toolkit hook the host toolkit does not support.
 * A job stays pending: separate Kueue admission (`kubectl get workloads`) from the Kubernetes scheduler (`kubectl describe pod`).
 * A Kueue workload is never created: the job is missing `kueue.x-k8s.io/queue-name`.

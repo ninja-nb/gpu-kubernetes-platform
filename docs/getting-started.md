@@ -115,7 +115,7 @@ export SSH_IDENTITY="$HOME/.ssh/gpu-kubernetes-platform"
 scripts/up.sh
 ```
 
-`scripts/up.sh --yes` passes `-auto-approve`. Running it again reuses the instance in Terraform state, skips the install when the GPU is already allocatable, and does not start a second queue loader.
+`scripts/up.sh --yes` passes `-auto-approve`. Running it again reuses the instance in Terraform state, skips the install when `validate.sh` already passes, and does not start a second queue loader. A driver older than 580 stops the install.
 
 ### A100 MIG
 
@@ -130,7 +130,7 @@ scripts/up.sh --mig
 
 `up.sh --mig` calls `mig-check` before the first apply and exits if that type and region are not in the candidate list. A later run reuses the instance already in Terraform state.
 
-On the instance, `nvidia-smi -L` lists one A100 and seven `MIG 1g.5gb` devices. `kubectl` shows `nvidia.com/mig-1g.5gb` allocatable `7`, and the three job logs report a `vram_total` of about 5 GB. The Lambda console still graphs one physical GPU. Run `scripts/stop.sh` when you have seen that. Details are in [a100-mig.md](a100-mig.md).
+On the instance, `nvidia-smi -L` lists one A100 and seven `MIG 1g.5gb` devices. Those seven slices are created before RKE2 starts. `kubectl` shows `gpucluster/gpu-cluster` ready and seven `mig.nvidia.com` devices on a ResourceSlice, and the three job logs report a `vram_total` of about 5 GB. The Lambda console still graphs one physical GPU. Run `scripts/stop.sh` when you have seen that. Details are in [a100-mig.md](a100-mig.md).
 
 When it finishes it prints the public IP, the hourly price, and this address:
 
@@ -194,14 +194,14 @@ If this directory is gone while the instance is still running, terminate it from
 | Script | Effect |
 |---|---|
 | `scripts/up.sh` | Apply, install, validate, load the queues, open the tunnel. Adds a billed instance when state is empty |
-| `scripts/up.sh --mig` | Same path on a 1× A100 40 GB, partitioned into seven `1g.5gb` slices |
+| `scripts/up.sh --mig` | Same path on a 1× A100 40 GB. Seven `1g.5gb` slices are created before RKE2 starts |
 | `scripts/stop.sh` | Close local SSH sessions and `terraform destroy -auto-approve` |
 | `scripts/deploy.sh` | Install RKE2 and the GPU Operator on the instance already in state |
 | `scripts/install-queues.sh` | Install Kueue and keep the three team jobs loaded |
-| `scripts/validate.sh` | Require `nvidia-smi`, a Ready node, and allocatable `nvidia.com/gpu` |
+| `scripts/validate.sh` | Require `nvidia-smi`, a Ready node, a ready GPUCluster, and one GPU device on a ResourceSlice |
 | `scripts/destroy.sh` | Refuses to terminate. Use `scripts/stop.sh` |
 
-`driver.enabled` stays false. The Lambda image already has the NVIDIA driver. Team A has the only GPU. Teams B and C borrow it when it is idle, so one job runs at a time. Finished jobs are submitted again.
+`driver.enabled` stays false. The Lambda image already has the NVIDIA driver, and it must be 580 or newer. The device plugin path is gone. Readiness is a ResourceSlice. Team A has the only GPU. Teams B and C borrow it when it is idle, so one job runs at a time. Finished jobs are submitted again.
 
 No official Terraform provider covers this API. [squat/lambda 0.1.3](https://registry.terraform.io/providers/squat/lambda/latest/docs) still defaults to `cloud.lambdalabs.com` and does not support `user_data`, image selection, or the adopt-or-terminate behavior here. Lifecycle is a small Go provider in `terraform/provider`.
 

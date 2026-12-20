@@ -2,7 +2,7 @@
 
 RKE2, the NVIDIA GPU Operator, and Kueue, installed over SSH onto the instance Terraform already created. Files in this directory do not launch or terminate instances. `scripts/up.sh` does the launch and then calls the installers. `scripts/stop.sh` destroys the instance.
 
-RKE2 is pinned in `versions.env`. The API listens on the node so pods can reach the cluster service, and port 6443 is dropped for every other source. Use the SSH tunnel for kubectl. Traefik and ServiceLB are disabled. The GPU Operator chart is pinned and installed with `driver.enabled: false` because the Lambda image already has the driver. The toolkit is pointed at RKE2's containerd socket.
+RKE2 is pinned in `versions.env`. The API listens on the node so pods can reach the cluster service, and port 6443 is dropped for every other source. Use the SSH tunnel for kubectl. Traefik and ServiceLB are disabled. The GPU Operator chart is pinned and installed with `driver.enabled: false` because the Lambda image already has the driver. That driver must be 580 or newer. An older driver stops the install, and this repo does not replace it. The chart deploys a GPUCluster and the DRA driver, and it does not deploy a ClusterPolicy or the device plugin. The toolkit is pointed at RKE2's containerd socket. Readiness is a ResourceSlice, not an allocatable `nvidia.com/gpu`.
 
 ```bash
 export LAMBDA_API_KEY="..."
@@ -37,8 +37,8 @@ export KUBECONFIG="$PWD/cluster/kubeconfig"
 kubectl get nodes
 ```
 
-`scripts/validate.sh` requires `nvidia-smi`, a Ready node, and allocatable `nvidia.com/gpu`.
+`scripts/validate.sh` requires `nvidia-smi`, a Ready node, `gpucluster/gpu-cluster` ready, and one GPU device on a ResourceSlice.
 
 `scripts/install-queues.sh` installs Kueue 0.21.0, submits three PyTorch jobs, and starts the loader and the queue page. Team A has the only nominal GPU. Teams B and C borrow it when team A is idle, so only one job is admitted at a time.
 
-`scripts/up.sh --mig` uses `cluster/gpu-operator/values-mig.yaml` and `cluster/kueue/quotas-mig.yaml` instead. The node is labeled `all-1g.5gb`. Team A submits four jobs and teams B and C submit three. Each asks for one `nvidia.com/mig-1g.5gb` slice, 1 CPU, and 4Gi. Kueue admits 3, 2, and 2, and the loader resubmits a finished job without clearing the one that is still suspended.
+`scripts/up.sh --mig` uses `cluster/gpu-operator/values-mig.yaml` and `cluster/kueue/quotas-mig.yaml` instead. The host still creates seven `1g.5gb` slices before RKE2 starts. Team A submits four jobs and teams B and C submit three. Each asks for one `nvidia.com/mig-1g.5gb` slice, 1 CPU, and 4Gi. Kueue admits 3, 2, and 2, and the loader resubmits a finished job without clearing the one that is still suspended. `validate.sh --mig` requires seven `mig.nvidia.com` devices on a ResourceSlice.

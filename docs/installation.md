@@ -66,7 +66,7 @@ That command is billed-side cleanup. It is not part of the test suite.
 
 ## Cluster on the instance that is already running
 
-`scripts/deploy.sh` does not create an instance. It SSHes to `terraform output public_ip`, checks `nvidia-smi`, installs RKE2, firewalls port 6443, and installs the GPU Operator with the host driver left in place.
+`scripts/deploy.sh` does not create an instance. It SSHes to `terraform output public_ip`, checks `nvidia-smi`, refuses a driver older than 580, installs RKE2, firewalls port 6443, and installs the GPU Operator with the host driver left in place. The chart deploys a GPUCluster and the DRA driver. The device plugin is not installed.
 
 ```bash
 export SSH_IDENTITY="$HOME/.ssh/id_ed25519_github_signing"
@@ -75,7 +75,7 @@ scripts/deploy.sh
 scripts/validate.sh
 ```
 
-`validate.sh` is the check that the node is Ready and `nvidia.com/gpu` is allocatable. Keep the SSH tunnel open before using kubectl from this machine. See [cluster/README.md](../cluster/README.md).
+`validate.sh` is the check that the node is Ready, `gpucluster/gpu-cluster` is ready, and a ResourceSlice lists a GPU device. Keep the SSH tunnel open before using kubectl from this machine. See [cluster/README.md](../cluster/README.md).
 
 ## Tests
 

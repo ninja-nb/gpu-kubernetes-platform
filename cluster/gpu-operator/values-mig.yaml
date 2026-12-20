@@ -1,8 +1,8 @@
 # Lambda's image already has the NVIDIA driver. Leave it in place.
-# The host creates seven 1g.5gb slices before RKE2 starts. mixed publishes
-# each slice as nvidia.com/mig-1g.5gb. The MIG manager stays off so it
-# cannot reset the GPU after Kubernetes is up.
-# single publishes those same slices as nvidia.com/gpu.
+# The host creates seven 1g.5gb slices before RKE2 starts. GPUCluster
+# publishes those slices through the DRA driver. ClusterPolicy stays off.
+# mig.strategy and the MIG manager belong to ClusterPolicy, which this
+# cluster does not deploy.
 # This file is used only by scripts/up.sh --mig. The default values.yaml
 # leaves the GPU whole.
 driver:
@@ -15,7 +15,10 @@ toolkit:
       value: /run/k3s/containerd/containerd.sock
     - name: RUNTIME_CONFIG_SOURCE
       value: command,file
-mig:
-  strategy: mixed
-migManager:
-  enabled: false
+clusterPolicy:
+  deployCR: false
+gpuCluster:
+  deployCR: true
+draDriver:
+  computeDomains:
+    enabled: false

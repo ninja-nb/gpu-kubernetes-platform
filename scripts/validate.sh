@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Require a working GPU, a Ready RKE2 node, and allocatable nvidia.com/gpu.
-# Waits up to three minutes for the device plugin to publish the GPU.
-# With --mig, wait up to ten minutes for seven nvidia.com/mig-1g.5gb slices.
+# Require a working GPU, a Ready RKE2 node, a ready GPUCluster, and one
+# published GPU device on a ResourceSlice. DRA devices are not allocatable.
+# Retries 18 times, 10 seconds apart.
+# With --mig, also require nvidia-smi -L to list MIG and exactly 7 MIG devices.
 # Does not launch or terminate an instance.
 set -euo pipefail
 

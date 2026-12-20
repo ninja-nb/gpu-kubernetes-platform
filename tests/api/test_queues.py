@@ -19,7 +19,7 @@ def test_each_team_job_asks_kueue_for_one_gpu():
     assert JOBS.count('kueue.x-k8s.io/queue-name: team-a') == 1
     assert JOBS.count('kueue.x-k8s.io/queue-name: team-b') == 1
     assert JOBS.count('kueue.x-k8s.io/queue-name: team-c') == 1
-    assert JOBS.count('nvidia.com/gpu: "1"') == 3
+    assert JOBS.count('nvidia.com/gpu: "1"') == 6
     assert JOBS.count("suspend: true") == 3
 
 
@@ -58,8 +58,9 @@ def test_mig_jobs_submit_one_past_each_share_and_keep_the_memory_probe():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     rendered = module.jobs_for_mig(JOBS)
-    assert rendered.count('nvidia.com/mig-1g.5gb: "1"') == 10
-    assert 'nvidia.com/gpu: "1"' not in rendered
+    assert rendered.count('nvidia.com/mig-1g.5gb: "1"') == 20
+    assert rendered.count('memory: 4Gi\n              nvidia.com/mig-1g.5gb: "1"') == 10
+    assert "nvidia.com/gpu" not in rendered
     assert rendered.count("torch.cuda.mem_get_info") == 10
     assert rendered.count("namespace: team-a\n") == 4
     assert rendered.count("namespace: team-b\n") == 3

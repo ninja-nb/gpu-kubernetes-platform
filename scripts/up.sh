@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Launch or refresh the billed Lambda instance, install RKE2 and the GPU Operator,
-# then require a Ready node with an allocatable GPU.
+# then require a Ready node, a ready GPUCluster, and a published GPU device.
 # Safe to run again: Terraform reuses the instance in state, deploy is skipped
 # when validate already passes, and the queue loader is not started twice.
 #
@@ -60,12 +60,12 @@ echo "up.sh will run these steps:"
 echo "  1. Build the local Terraform provider if it is not already built"
 echo "  2. terraform init"
 echo "  3. terraform apply (create the instance, or reuse the one already in state)"
-echo "  4. deploy.sh, skipped when the node already has an allocatable GPU"
+echo "  4. deploy.sh, skipped when validate.sh already passes"
 if [[ "$mig" -eq 1 ]]; then
-  echo "  5. validate.sh --mig (require seven nvidia.com/mig-1g.5gb slices)"
+  echo "  5. validate.sh --mig (require gpu-cluster ready and seven MIG devices)"
   echo "  6. install-queues.sh --mig (4, 3, and 3 jobs; one per team stays queued)"
 else
-  echo "  5. validate.sh (require nvidia-smi, a Ready node, and nvidia.com/gpu)"
+  echo "  5. validate.sh (require nvidia-smi, a Ready node, gpu-cluster ready, and one GPU device)"
   echo "  6. install-queues.sh (install Kueue if needed and keep the queues loaded)"
 fi
 echo
@@ -116,16 +116,16 @@ terraform -chdir="${root}/terraform" apply "${apply_args[@]}"
 echo "==> Step 4/6: deploy.sh — install RKE2 and the GPU Operator unless they are already ready"
 if run_mig "${root}/scripts/validate.sh"; then
   if [[ "$mig" -eq 1 ]]; then
-    echo "Cluster already has seven MIG slices. Skipping deploy."
+    echo "Cluster already has gpu-cluster ready and seven MIG devices. Skipping deploy."
   else
-    echo "Cluster already has nvidia-smi, a Ready node, and nvidia.com/gpu. Skipping deploy."
+    echo "Cluster already has nvidia-smi, a Ready node, gpu-cluster ready, and one GPU device. Skipping deploy."
   fi
 else
   run_mig "${root}/scripts/deploy.sh"
   if [[ "$mig" -eq 1 ]]; then
-    echo "==> Step 5/6: validate.sh --mig — wait for seven nvidia.com/mig-1g.5gb slices"
+    echo "==> Step 5/6: validate.sh --mig — wait for gpu-cluster and seven MIG devices"
   else
-    echo "==> Step 5/6: validate.sh — check GPU, node Ready, and allocatable nvidia.com/gpu"
+    echo "==> Step 5/6: validate.sh — check GPU, node Ready, gpu-cluster, and one published GPU device"
   fi
   run_mig "${root}/scripts/validate.sh"
 fi

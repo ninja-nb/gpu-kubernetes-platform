@@ -129,6 +129,14 @@ def upload_values_script(content: str) -> str:
     )
 
 
+def driver_major(text: str) -> int:
+    line = next((raw.strip() for raw in text.splitlines() if raw.strip()), "")
+    match = re.match(r"(\d+)", line)
+    if match is None:
+        raise ClusterError(f"could not read the NVIDIA driver version: {line or text.strip()}")
+    return int(match.group(1))
+
+
 def log(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
 
@@ -197,13 +205,22 @@ def install(
     assert_api_is_local(config)
     values_path = GPU_VALUES_MIG if mig else GPU_VALUES
     values = values_path.read_text(encoding="utf-8")
-    if mig and "strategy: mixed" not in values:
-        raise ClusterError("MIG values must set mig.strategy to mixed")
 
     def check_gpu() -> str:
         probe = _run(runner, host, "nvidia-smi -L\n", 60)
         if "GPU" not in probe:
             raise ClusterError(f"nvidia-smi did not list a GPU: {probe.strip()}")
+        version = _run(
+            runner,
+            host,
+            "nvidia-smi --query-gpu=driver_version --format=csv,noheader\n",
+            60,
+        )
+        major = driver_major(version)
+        if major < 580:
+            raise ClusterError(
+                f"host NVIDIA driver {major} is older than 580; this repo does not replace the Lambda driver"
+            )
         return probe
 
     _step(host, "checking GPU", check_gpu)
@@ -225,8 +242,17 @@ def install(
             (REMOTE_VALUES, pins["HELM_VERSION"], pins["GPU_OPERATOR_VERSION"]),
         ),
     )
+    _step(
+        host,
+        "applying the nvidia.com/gpu DeviceClass",
+        lambda: _run(runner, host, DEVICECLASS_GPU_SCRIPT, 60),
+    )
     if mig:
-        _step(host, "labeling the node for seven 1g.5gb slices", lambda: _run(runner, host, LABEL_MIG_SCRIPT, 60))
+        _step(
+            host,
+            "applying the nvidia.com/mig-1g.5gb DeviceClass",
+            lambda: _run(runner, host, DEVICECLASS_MIG_SCRIPT, 60),
+        )
 
     def write_kubeconfig() -> str:
         raw = _run(runner, host, "sudo cat /etc/rancher/rke2/rke2.yaml\n", 30)
@@ -247,9 +273,9 @@ def parse_validate_report(report: str, mig: bool = False) -> dict[str, str]:
         key, value = line.split("=", 1)
         fields[key.strip()] = value.strip()
     required = (
-        ("nvidia_smi", "node_ready", "mig_listed", "mig_state", "mig_allocatable")
+        ("nvidia_smi", "node_ready", "gpucluster_ready", "gpu_devices", "mig_listed", "mig_devices")
         if mig
-        else ("nvidia_smi", "node_ready", "gpu_allocatable")
+        else ("nvidia_smi", "node_ready", "gpucluster_ready", "gpu_devices")
     )
     missing = [key for key in required if key not in fields]
     if missing:
@@ -262,27 +288,73 @@ def validate_report_ok(fields: Mapping[str, str], mig: bool = False) -> None:
         raise ClusterError("nvidia-smi failed")
     if fields["node_ready"] != "true":
         raise ClusterError("rke2 node is not Ready")
+    if fields.get("gpucluster_ready") != "true":
+        raise ClusterError("GPUCluster gpu-cluster is not ready")
     if mig:
         if fields.get("mig_listed") != "true":
             raise ClusterError("nvidia-smi did not list MIG devices")
-        if fields.get("mig_state") != "success":
-            raise ClusterError("MIG configuration did not succeed")
         try:
-            slices = int(fields["mig_allocatable"])
+            slices = int(fields["mig_devices"])
         except (KeyError, ValueError) as exc:
-            raise ClusterError("mig_allocatable was not an integer") from exc
+            raise ClusterError("mig_devices was not an integer") from exc
         if slices != 7:
-            raise ClusterError(f"expected 7 MIG slices, found {slices}")
+            raise ClusterError(f"expected 7 MIG devices, found {slices}")
         return
     try:
-        gpus = int(fields["gpu_allocatable"])
+        gpus = int(fields["gpu_devices"])
     except (KeyError, ValueError) as exc:
-        raise ClusterError("gpu_allocatable was not an integer") from exc
+        raise ClusterError("gpu_devices was not an integer") from exc
     if gpus < 1:
-        raise ClusterError("node has no allocatable nvidia.com/gpu")
+        raise ClusterError("published GPU device count is 0")
 
 
-VALIDATE_SCRIPT = """set -euo pipefail
+# device.driver in a DeviceClass selector is the ResourceSlice spec.driver.
+# GPUCluster STATUS is the lowercase word ready. notReady does not contain it.
+_COUNT_DEVICES_FN = """count_devices() {
+  driver="$1"
+  total=0
+  while IFS= read -r n; do
+    case "$n" in
+      ''|*[!0-9]*) continue ;;
+    esac
+    total=$((total + n))
+  done < <(sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get resourceslices.resource.k8s.io -o go-template="{{range .items}}{{if eq .spec.driver \\"$driver\\"}}{{if .spec.devices}}{{println (len .spec.devices)}}{{end}}{{end}}{{end}}" 2>/dev/null || true)
+  printf '%s\\n' "$total"
+}"""
+
+DEVICECLASS_GPU_SCRIPT = """set -euo pipefail
+sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml apply -f - <<'EOF'
+apiVersion: resource.k8s.io/v1
+kind: DeviceClass
+metadata:
+  name: nvidia-gpu
+spec:
+  extendedResourceName: nvidia.com/gpu
+  selectors:
+    - cel:
+        expression: device.driver == "gpu.nvidia.com"
+EOF
+"""
+
+# The mig.nvidia.com selector is correct only because remote-install.sh creates
+# seven 1g.5gb slices and no other MIG profile.
+DEVICECLASS_MIG_SCRIPT = """set -euo pipefail
+sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml apply -f - <<'EOF'
+apiVersion: resource.k8s.io/v1
+kind: DeviceClass
+metadata:
+  name: nvidia-mig-1g-5gb
+spec:
+  extendedResourceName: nvidia.com/mig-1g.5gb
+  selectors:
+    # remote-install.sh creates seven 1g.5gb slices and no other MIG profile.
+    - cel:
+        expression: device.driver == "mig.nvidia.com"
+EOF
+"""
+
+VALIDATE_SCRIPT = (
+    """set -euo pipefail
 if nvidia-smi -L >/dev/null; then
   echo "nvidia_smi=ok"
 else
@@ -295,75 +367,90 @@ else
   echo "node_ready=false"
   exit 1
 fi
-# The device plugin pod can be Running before kubelet publishes nvidia.com/gpu.
-gpus="0"
+# DRA devices are not published on the node status resource list.
+"""
+    + _COUNT_DEVICES_FN
+    + """
+gpus=0
+gpucluster_ready=false
 for attempt in $(seq 1 18); do
-  gpus="$(sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes -o jsonpath='{.items[0].status.allocatable.nvidia\\.com/gpu}' 2>/dev/null || true)"
+  if sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get gpucluster gpu-cluster --no-headers 2>/dev/null | grep -q ready; then
+    gpucluster_ready=true
+  else
+    gpucluster_ready=false
+  fi
+  gpus="$(count_devices gpu.nvidia.com)"
   gpus="${gpus:-0}"
-  echo "gpu_allocatable_check=${gpus} attempt=${attempt}"
-  if [[ "$gpus" =~ ^[0-9]+$ ]] && [[ "$gpus" -ge 1 ]]; then
+  echo "gpu_check gpucluster_ready=${gpucluster_ready} gpu_devices=${gpus} attempt=${attempt}"
+  if [[ "$gpucluster_ready" == true && "$gpus" =~ ^[0-9]+$ && "$gpus" -ge 1 ]]; then
     break
   fi
   sleep 10
 done
-echo "gpu_allocatable=${gpus:-0}"
+echo "gpucluster_ready=${gpucluster_ready}"
+echo "gpu_devices=${gpus:-0}"
 """
+)
 
-LABEL_MIG_SCRIPT = """set -euo pipefail
-# The seven slices already exist. This label only records that profile.
-# The MIG manager is disabled, so nothing here resets the GPU.
-node="$(sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes -o jsonpath='{.items[0].metadata.name}')"
-if [[ -z "$node" ]]; then
-  echo "no node to label" >&2
-  exit 1
-fi
-sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml label node "$node" --overwrite nvidia.com/mig.config=all-1g.5gb
-sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml label node "$node" --overwrite nvidia.com/mig.config.state=success
-"""
-
-# MIG configuration resets the GPU. Wait longer than the whole-GPU check.
-VALIDATE_MIG_SCRIPT = """set -euo pipefail
+VALIDATE_MIG_SCRIPT = (
+    """set -euo pipefail
 if sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes --no-headers | grep -q ' Ready'; then
   echo "node_ready=true"
 else
   echo "node_ready=false"
   exit 1
 fi
-state=""
-slices="0"
+"""
+    + _COUNT_DEVICES_FN
+    + """
+gpus=0
+mig_devices=0
+gpucluster_ready=false
 listed=false
-for attempt in $(seq 1 60); do
+smi=""
+for attempt in $(seq 1 18); do
   smi="$(nvidia-smi -L 2>/dev/null || true)"
   if [[ "$smi" == *GPU* && "$smi" == *MIG* ]]; then
     listed=true
   else
     listed=false
   fi
-  state="$(sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes -o jsonpath='{.items[0].metadata.labels.nvidia\\.com/mig\\.config\\.state}' 2>/dev/null || true)"
-  slices="$(sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes -o jsonpath='{.items[0].status.allocatable.nvidia\\.com/mig-1g\\.5gb}' 2>/dev/null || true)"
-  slices="${slices:-0}"
-  echo "mig_check listed=${listed} state=${state:-missing} slices=${slices} attempt=${attempt}"
-  if [[ "$listed" == true && "$state" == "success" && "$slices" == "7" ]]; then
+  if sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get gpucluster gpu-cluster --no-headers 2>/dev/null | grep -q ready; then
+    gpucluster_ready=true
+  else
+    gpucluster_ready=false
+  fi
+  gpus="$(count_devices gpu.nvidia.com)"
+  mig_devices="$(count_devices mig.nvidia.com)"
+  gpus="${gpus:-0}"
+  mig_devices="${mig_devices:-0}"
+  echo "mig_check listed=${listed} gpucluster_ready=${gpucluster_ready} gpu_devices=${gpus} mig_devices=${mig_devices} attempt=${attempt}"
+  if [[ "$listed" == true && "$gpucluster_ready" == true && "$mig_devices" == "7" ]]; then
     break
   fi
   sleep 10
 done
 # The mode change is finished. The guest agent can hold the card again.
-if [[ "$listed" == true && "$state" == "success" && "$slices" == "7" ]]; then
+if [[ "$listed" == true && "$gpucluster_ready" == true && "$mig_devices" == "7" ]]; then
   if systemctl cat lambda-guest-agent.service >/dev/null 2>&1; then
     sudo systemctl start lambda-guest-agent.service
   fi
 fi
-if [[ "$listed" == true ]]; then
+if [[ "$smi" == *GPU* ]]; then
   echo "nvidia_smi=ok"
-  echo "mig_listed=true"
 else
   echo "nvidia_smi=failed"
+fi
+if [[ "$listed" == true ]]; then
+  echo "mig_listed=true"
+else
   echo "mig_listed=false"
 fi
-echo "mig_state=${state:-missing}"
-echo "mig_allocatable=${slices:-0}"
+echo "gpucluster_ready=${gpucluster_ready}"
+echo "gpu_devices=${gpus:-0}"
+echo "mig_devices=${mig_devices:-0}"
 """
+)
 
 
 def validate(host: Host, runner: Runner, mig: bool = False) -> dict[str, str]:
@@ -401,8 +488,12 @@ def build_parser() -> argparse.ArgumentParser:
     install_parser.add_argument("--kubeconfig", default=str(DEFAULT_KUBECONFIG))
     install_parser.add_argument("--mig", action="store_true", help="Partition one A100 40 GB into seven 1g.5gb slices")
     sub.add_parser("status", parents=[common], help="Show the GPU and the RKE2 node")
-    validate_parser = sub.add_parser("validate", parents=[common], help="Require nvidia-smi, a Ready node, and a GPU")
-    validate_parser.add_argument("--mig", action="store_true", help="Require seven nvidia.com/mig-1g.5gb slices")
+    validate_parser = sub.add_parser(
+        "validate",
+        parents=[common],
+        help="Require nvidia-smi, a Ready node, a ready GPUCluster, and a published GPU device",
+    )
+    validate_parser.add_argument("--mig", action="store_true", help="Require seven mig.nvidia.com devices")
     return parser
 
 
@@ -429,13 +520,13 @@ def main(argv: list[str] | None = None) -> int:
             if args.mig:
                 print(
                     f"nvidia_smi={fields['nvidia_smi']} node_ready={fields['node_ready']} "
-                    f"mig_listed={fields['mig_listed']} mig_state={fields['mig_state']} "
-                    f"mig_allocatable={fields['mig_allocatable']}"
+                    f"gpucluster_ready={fields['gpucluster_ready']} gpu_devices={fields['gpu_devices']} "
+                    f"mig_listed={fields['mig_listed']} mig_devices={fields['mig_devices']}"
                 )
             else:
                 print(
                     f"nvidia_smi={fields['nvidia_smi']} node_ready={fields['node_ready']} "
-                    f"gpu_allocatable={fields['gpu_allocatable']}"
+                    f"gpucluster_ready={fields['gpucluster_ready']} gpu_devices={fields['gpu_devices']}"
                 )
         else:
             parser.error(f"unknown command {args.command}")

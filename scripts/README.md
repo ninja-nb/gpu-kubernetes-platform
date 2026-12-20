@@ -4,13 +4,13 @@
 
 `status.sh` prints `nvidia-smi -L` and `kubectl get nodes` from that host.
 
-`validate.sh` exits 0 only when `nvidia-smi` works, the node is Ready, and `nvidia.com/gpu` is allocatable.
+`validate.sh` exits 0 only when `nvidia-smi` works, the node is Ready, `gpucluster/gpu-cluster` is ready, and a ResourceSlice lists at least one `gpu.nvidia.com` device. DRA devices are not in `node.status.allocatable`. A host driver older than 580 stops the install before RKE2 starts.
 
 `destroy.sh` does not terminate the instance. Use `stop.sh` for that.
 
 `install-queues.sh` installs Kueue and the three team jobs, then starts `cluster/kueue/keep-loaded.sh` on the instance. That loop deletes a finished team job and submits it again, so one job stays admitted and the other two stay queued. It also serves a read-only queue page on the instance at `127.0.0.1:9411`. Lambda does not accept public traffic on that port. Queue changes are appended to `/var/log/gpu-kubernetes-platform-load.log`.
 
-`up.sh --mig` is the A100 40 GB proof. Before the first apply it refuses any type that `mig-capacity` would not list. It creates seven `1g.5gb` slices before RKE2 starts, installs `cluster/gpu-operator/values-mig.yaml`, labels the node `nvidia.com/mig.config=all-1g.5gb`, and waits for seven `nvidia.com/mig-1g.5gb` devices. Team A submits four jobs and teams B and C submit three, so one job per team stays suspended. `up.sh` without `--mig` is unchanged.
+`up.sh --mig` is the A100 40 GB proof. Before the first apply it refuses any type that `mig-capacity` would not list. It creates seven `1g.5gb` slices before RKE2 starts, installs `cluster/gpu-operator/values-mig.yaml`, and waits until a ResourceSlice lists seven `mig.nvidia.com` devices. The device plugin path is not used. Team A submits four jobs and teams B and C submit three, so one job per team stays suspended. `up.sh` without `--mig` is the whole-GPU path.
 
 `up.sh` is the bring-up wrapper. It runs `terraform init`, `terraform apply` with `confirm_paid_instance=true`, then `deploy.sh`, `validate.sh`, and `install-queues.sh`. Export `LAMBDA_API_KEY` and `SSH_IDENTITY` first. Without `--yes`, Terraform still asks before apply. With `--yes` it passes `-auto-approve`. Running it again reuses the instance already in Terraform state, skips `deploy.sh` when `validate.sh` already passes, and does not start a second queue loader. When it finishes it prints the public IP, the hourly price, and opens an SSH tunnel to the queue page at `http://127.0.0.1:9411`. It also prints the Lambda Cloud console for guest-agent load charts, and a reminder to run `stop.sh` immediately. The instance is billed until it is terminated.
 

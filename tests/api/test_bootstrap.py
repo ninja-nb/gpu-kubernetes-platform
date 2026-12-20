@@ -67,11 +67,18 @@ def test_rewrite_kubeconfig_rejects_an_empty_file():
 
 
 def test_gpu_operator_values_keep_the_host_driver():
-    values = (ROOT / "cluster/gpu-operator/values.yaml").read_text(encoding="utf-8")
-    script = bootstrap.upload_values_script(values)
-    assert "enabled: false" in script
-    assert "/var/lib/rancher/rke2/agent/etc/containerd/config.toml" in script
-    assert "/run/k3s/containerd/containerd.sock" in script
+    for name in ("values.yaml", "values-mig.yaml"):
+        values = (ROOT / "cluster/gpu-operator" / name).read_text(encoding="utf-8")
+        assert "clusterPolicy:\n  deployCR: false" in values
+        assert "gpuCluster:\n  deployCR: true" in values
+        assert "computeDomains:\n    enabled: false" in values
+        assert "nvidiaDriverCRD" not in values
+        assert "DynamicMIG" not in values
+        assert "strategy: mixed" not in values
+        script = bootstrap.upload_values_script(values)
+        assert "enabled: false" in script
+        assert "/var/lib/rancher/rke2/agent/etc/containerd/config.toml" in script
+        assert "/run/k3s/containerd/containerd.sock" in script
     with pytest.raises(ClusterError):
         bootstrap.upload_values_script("driver:\n  enabled: true\n")
 
@@ -103,6 +110,8 @@ class FakeRunner:
         text = script or ""
         if text.startswith("nvidia-smi -L"):
             return "GPU 0: NVIDIA A10\n"
+        if "driver_version" in text:
+            return "580.0\n"
         if "get.rke2.io" in text:
             if argv[-1] == "mig":
                 assert argv[-2] == "v1.37.3+rke2r1"
@@ -115,6 +124,8 @@ class FakeRunner:
         if "helm upgrade --install gpu-operator" in text:
             assert argv[-3:] == ["/tmp/gpu-operator-values.yaml", "v3.19.4", "v26.7.3"]
             return "deployed\n"
+        if "kind: DeviceClass" in text:
+            return ""
         if "rke2.yaml" in text:
             return KUBECONFIG
         if "nvidia.com/mig.config=all-1g.5gb" in text:
@@ -139,11 +150,18 @@ def test_install_checks_the_gpu_before_rke2_and_writes_a_local_kubeconfig(tmp_pa
     bootstrap.install(Host("203.0.113.10", "ubuntu", "/keys/id"), runner, destination)
     assert [call[1].splitlines()[0] for call in runner.calls] == [
         "nvidia-smi -L",
+        "nvidia-smi --query-gpu=driver_version --format=csv,noheader",
         "#!/usr/bin/env bash",
         "cat > /tmp/gpu-operator-values.yaml <<'GPU_OPERATOR_VALUES'",
         "#!/usr/bin/env bash",
+        "set -euo pipefail",
         "sudo cat /etc/rancher/rke2/rke2.yaml",
     ]
+    deviceclass = next(call[1] for call in runner.calls if call[1] and "kind: DeviceClass" in call[1])
+    assert "name: nvidia-gpu" in deviceclass
+    assert "extendedResourceName: nvidia.com/gpu" in deviceclass
+    assert 'device.driver == "gpu.nvidia.com"' in deviceclass
+    assert "mig.nvidia.com" not in deviceclass
     written = destination.read_text(encoding="utf-8")
     assert "server: https://127.0.0.1:6443" in written
     assert destination.stat().st_mode & 0o777 == 0o600
@@ -157,21 +175,55 @@ def test_install_stops_when_nvidia_smi_lists_no_gpu(tmp_path: Path):
         bootstrap.install(Host("203.0.113.10", "ubuntu", "/keys/id"), runner, tmp_path / "kubeconfig")
 
 
-def test_validate_waits_for_the_device_plugin_to_publish_a_gpu():
-    assert "attempt" in bootstrap.VALIDATE_SCRIPT
+def test_install_stops_when_the_driver_is_older_than_580(tmp_path: Path):
+    calls: list[str] = []
+
+    def runner(argv: list[str], script: str | None, timeout: float) -> str:
+        text = script or ""
+        calls.append(text)
+        if text.startswith("nvidia-smi -L"):
+            return "GPU 0: NVIDIA A10\n"
+        if "driver_version" in text:
+            return "575.57.08\n"
+        raise AssertionError(text)
+
+    with pytest.raises(ClusterError, match="does not replace the Lambda driver"):
+        bootstrap.install(Host("203.0.113.10", "ubuntu", "/keys/id"), runner, tmp_path / "kubeconfig")
+    assert calls
+    assert all("get.rke2.io" not in text for text in calls)
+
+
+def test_validate_waits_for_a_resourceslice_gpu():
+    assert "seq 1 18" in bootstrap.VALIDATE_SCRIPT
     assert "sleep 10" in bootstrap.VALIDATE_SCRIPT
+    assert "resourceslices.resource.k8s.io" in bootstrap.VALIDATE_SCRIPT
+    assert "gpu.nvidia.com" in bootstrap.VALIDATE_SCRIPT
+    assert "gpucluster gpu-cluster" in bootstrap.VALIDATE_SCRIPT
+    assert ".status.allocatable" not in bootstrap.VALIDATE_SCRIPT
+    assert "seq 1 18" in bootstrap.VALIDATE_MIG_SCRIPT
+    assert "sleep 10" in bootstrap.VALIDATE_MIG_SCRIPT
+    assert ".status.allocatable" not in bootstrap.VALIDATE_MIG_SCRIPT
 
 
-def test_validate_requires_a_ready_node_and_a_gpu():
-    report = "nvidia_smi=ok\nnode_ready=true\ngpu_allocatable=1\n"
+def test_validate_requires_a_ready_gpucluster_and_a_device():
+    report = "nvidia_smi=ok\nnode_ready=true\ngpucluster_ready=true\ngpu_devices=1\n"
     bootstrap.validate_report_ok(bootstrap.parse_validate_report(report))
-    with pytest.raises(ClusterError, match="allocatable"):
-        bootstrap.validate_report_ok({"nvidia_smi": "ok", "node_ready": "true", "gpu_allocatable": "0"})
+    with pytest.raises(ClusterError, match="GPUCluster"):
+        bootstrap.validate_report_ok(
+            {"nvidia_smi": "ok", "node_ready": "true", "gpucluster_ready": "false", "gpu_devices": "1"}
+        )
+    with pytest.raises(ClusterError, match="device count is 0"):
+        bootstrap.validate_report_ok(
+            {"nvidia_smi": "ok", "node_ready": "true", "gpucluster_ready": "true", "gpu_devices": "0"}
+        )
 
 
-def test_mig_install_labels_the_node_and_keeps_the_host_driver(tmp_path: Path):
+def test_mig_install_applies_the_slice_deviceclass_and_keeps_the_host_driver(tmp_path: Path):
     values = (ROOT / "cluster/gpu-operator/values-mig.yaml").read_text(encoding="utf-8")
-    assert "strategy: mixed" in values
+    assert "strategy: mixed" not in values
+    assert "clusterPolicy:\n  deployCR: false" in values
+    assert "gpuCluster:\n  deployCR: true" in values
+    assert "computeDomains:\n    enabled: false" in values
     assert "/var/lib/rancher/rke2/agent/etc/containerd/config.toml" in values
     assert "/run/k3s/containerd/containerd.sock" in values
     script = bootstrap.upload_values_script(values)
@@ -179,36 +231,55 @@ def test_mig_install_labels_the_node_and_keeps_the_host_driver(tmp_path: Path):
     runner = FakeRunner()
     bootstrap.install(Host("203.0.113.10", "ubuntu", "/keys/id"), runner, tmp_path / "kubeconfig", mig=True)
     uploaded = next(call[1] for call in runner.calls if call[1] and "GPU_OPERATOR_VALUES" in call[1])
-    assert "strategy: mixed" in uploaded
+    assert "strategy: mixed" not in uploaded
+    assert "deployCR: false" in uploaded
     install = (ROOT / "cluster/rke2/remote-install.sh").read_text(encoding="utf-8")
     assert install.index("systemctl stop rke2-server") < install.index("nvidia-smi -mig 1")
     assert install.index("nvidia-smi -mig 1") < install.index("systemctl start nvidia-persistenced")
     assert install.index("systemctl start nvidia-persistenced") < install.index("systemctl enable --now rke2-server")
-    assert "migManager:\n  enabled: false" in values
-    label = bootstrap.LABEL_MIG_SCRIPT
-    assert "nvidia.com/mig.config=all-1g.5gb" in label
-    assert "nvidia.com/mig.config.state=success" in label
-    assert "nvidia-persistenced" not in label
+    assert "migManager" not in values
     rke2_call = next(call for call in runner.calls if call[1] and "get.rke2.io" in call[1])
     assert rke2_call[0][-2:] == ["v1.37.3+rke2r1", "mig"]
-    assert any(call[1] and "nvidia.com/mig.config=all-1g.5gb" in call[1] for call in runner.calls)
+    assert not any(call[1] and "nvidia.com/mig.config" in call[1] for call in runner.calls)
+    mig_class = next(call[1] for call in runner.calls if call[1] and "name: nvidia-mig-1g-5gb" in call[1])
+    assert "extendedResourceName: nvidia.com/mig-1g.5gb" in mig_class
+    assert 'device.driver == "mig.nvidia.com"' in mig_class
+    assert "seven 1g.5gb slices and no other MIG profile" in mig_class
+    assert any(call[1] and "name: nvidia-gpu" in call[1] for call in runner.calls)
 
 
-def test_mig_validate_requires_seven_slices():
-    report = "node_ready=true\nnvidia_smi=ok\nmig_listed=true\nmig_state=success\nmig_allocatable=7\n"
+def test_mig_validate_requires_seven_devices():
+    report = (
+        "node_ready=true\nnvidia_smi=ok\ngpucluster_ready=true\ngpu_devices=0\n"
+        "mig_listed=true\nmig_devices=7\n"
+    )
     bootstrap.validate_report_ok(bootstrap.parse_validate_report(report, mig=True), mig=True)
-    with pytest.raises(ClusterError, match="7 MIG slices"):
+    with pytest.raises(ClusterError, match="GPUCluster"):
         bootstrap.validate_report_ok(
             {
                 "nvidia_smi": "ok",
                 "node_ready": "true",
+                "gpucluster_ready": "false",
+                "gpu_devices": "0",
                 "mig_listed": "true",
-                "mig_state": "success",
-                "mig_allocatable": "1",
+                "mig_devices": "7",
             },
             mig=True,
         )
-    assert "mig-1g\\.5gb" in bootstrap.VALIDATE_MIG_SCRIPT
+    with pytest.raises(ClusterError, match="7 MIG devices"):
+        bootstrap.validate_report_ok(
+            {
+                "nvidia_smi": "ok",
+                "node_ready": "true",
+                "gpucluster_ready": "true",
+                "gpu_devices": "0",
+                "mig_listed": "true",
+                "mig_devices": "1",
+            },
+            mig=True,
+        )
+    assert "mig.nvidia.com" in bootstrap.VALIDATE_MIG_SCRIPT
+    assert "nvidia.com/mig.config" not in bootstrap.VALIDATE_MIG_SCRIPT
     assert "sleep 10" in bootstrap.VALIDATE_MIG_SCRIPT
     validate = bootstrap.VALIDATE_MIG_SCRIPT
-    assert validate.index('"$slices" == "7"') < validate.index("systemctl start lambda-guest-agent.service")
+    assert validate.index('"$mig_devices" == "7"') < validate.index("systemctl start lambda-guest-agent.service")

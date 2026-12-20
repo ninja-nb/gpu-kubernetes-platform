@@ -48,8 +48,8 @@ def _named_copy(doc: str, name: str) -> str:
 
 def jobs_for_mig(text: str) -> str:
     found = text.count(GPU_LIMIT)
-    if found != 3:
-        raise SystemExit(f"expected 3 whole-GPU limits, found {found}")
+    if found != 6:
+        raise SystemExit(f"expected 6 whole-GPU requests and limits, found {found}")
     copies: list[str] = []
     for doc in _documents(text.replace(GPU_LIMIT, MIG_LIMIT)):
         namespace = _namespace(doc)
