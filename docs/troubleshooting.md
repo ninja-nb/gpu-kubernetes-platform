@@ -34,9 +34,11 @@ State holds the instance id, addresses, and user data. It does not need to hold 
 
 ## GPU, Kubernetes, and Kueue
 
-* `nvidia-smi` fails on the host: stop before installing RKE2. Lambda's image is expected to already have a driver.
-* The driver is older than 580: the install stops. This repo does not replace the Lambda driver.
-* `gpucluster/gpu-cluster` is not ready, or no ResourceSlice lists a GPU device: the DRA driver or the container toolkit integration failed. DRA devices do not appear in `node.status.allocatable`. Do not install a second driver on top of a working host driver.
-* A GPU container exits before its process starts: check for a container-toolkit hook the host toolkit does not support.
-* A job stays pending: separate Kueue admission (`kubectl get workloads`) from the Kubernetes scheduler (`kubectl describe pod`).
+* `nvidia-smi` fails on the host: stop before installing RKE2. `lambda-stack-24-04` is expected to already have a driver.
+* The driver is older than 580: the install stops. This repo does not replace the Lambda driver. The default 22.04 stack image ships driver 570.
+* `gpucluster/gpu-cluster` is not ready on the whole-GPU path, or no ResourceSlice lists a GPU device: the DRA driver did not publish a device. ClusterPolicy and the container toolkit are not installed. DRA devices do not appear in `node.status.allocatable`. Do not install a second driver on top of a working host driver.
+* On `--mig`, `gpu-cluster` stays `notReady`. The validator looks for a `type=gpu` device, and a fully partitioned A100 publishes only `type=mig` slices. Readiness there is the DRA kubelet plugin plus seven `1g.5gb` devices.
+* A GPU container exits before its process starts: the operator does not install the container toolkit. Check the toolkit that `lambda-stack-24-04` already has on the host.
+* A team job stays pending: separate Kueue admission (`kubectl get workloads`) from the Kubernetes scheduler (`kubectl describe pod`).
 * A Kueue workload is never created: the job is missing `kueue.x-k8s.io/queue-name`.
+* The Slurm worker stays Pending while team jobs are running: that is the installed layout. `scripts/stop-jobs.sh batch` releases the GPU. `scripts/stop-jobs.sh slurm` cancels Slurm jobs and leaves the worker pod in place.

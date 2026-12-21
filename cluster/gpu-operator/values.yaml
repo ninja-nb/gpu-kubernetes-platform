@@ -1,8 +1,8 @@
 # Lambda's image already has the NVIDIA driver. Leave it in place.
 # driver.enabled must stay false. The host driver must be 580 or newer.
 # GPUCluster installs the DRA driver. ClusterPolicy stays off: a cluster
-# cannot have both, and the device plugin stack is not deployed.
-# The toolkit still installs so RKE2's containerd can see the GPU.
+# cannot have both, and the device plugin and container toolkit stay off.
+# The toolkit env below is unused while clusterPolicy.deployCR is false.
 driver:
   enabled: false
 toolkit:

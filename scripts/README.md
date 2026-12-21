@@ -1,6 +1,6 @@
 # Scripts
 
-`deploy.sh` installs pinned RKE2 and the GPU Operator on the instance recorded in Terraform state. It reads `public_ip` from `terraform output` and SSHes as `ubuntu`. Set `SSH_IDENTITY` to the private key that matches the key registered in Lambda. It does not call the Lambda API and does not launch an instance.
+`deploy.sh` installs pinned RKE2 and the GPU Operator on the instance recorded in Terraform state. The chart deploys a GPUCluster and the DRA driver. ClusterPolicy, the device plugin, and the container toolkit stay off. It reads `public_ip` from `terraform output` and SSHes as `ubuntu`. Set `SSH_IDENTITY` to the private key that matches the key registered in Lambda. It does not call the Lambda API and does not launch an instance.
 
 `status.sh` prints `nvidia-smi -L` and `kubectl get nodes` from that host.
 
@@ -10,7 +10,7 @@
 
 `install-queues.sh` installs Kueue and the three team jobs, then starts `cluster/kueue/keep-loaded.sh` on the instance. That loop deletes a finished team job and submits it again, so one job stays admitted and the other two stay queued. It also serves a read-only queue page on the instance at `127.0.0.1:9411`. Lambda does not accept public traffic on that port. Queue changes are appended to `/var/log/gpu-kubernetes-platform-load.log`.
 
-`up.sh --mig` is the A100 40 GB proof. Before the first apply it refuses any type that `mig-capacity` would not list. It creates seven `1g.5gb` slices before RKE2 starts, installs `cluster/gpu-operator/values-mig.yaml`, and waits until a ResourceSlice lists seven `gpu.nvidia.com` devices with `profile=1g.5gb`. The device plugin path is not used. Team A submits four jobs and teams B and C submit three, so one job per team stays suspended. `up.sh` without `--mig` is the whole-GPU path. When `terraform.tfvars` sets neither `image_family` nor `image_id`, apply uses `lambda-stack-24-04` so the host driver is 580 or newer.
+`up.sh --mig` is the A100 40 GB proof. Before the first apply it refuses any type that `mig-capacity` would not list. It creates seven `1g.5gb` slices before RKE2 starts, installs `cluster/gpu-operator/values-mig.yaml`, and waits until a ResourceSlice lists seven `gpu.nvidia.com` devices with `profile=1g.5gb`. The device plugin and the container toolkit stay off. DCGM Exporter is off, and `gpu-cluster` stays `notReady`. Team A submits four jobs and teams B and C submit three, so seven jobs run and one job per team stays suspended. Slinky still installs, and its worker stays Pending while those slices are held. `up.sh` without `--mig` is the whole-GPU path. When `terraform.tfvars` sets neither `image_family` nor `image_id`, apply uses `lambda-stack-24-04` so the host driver is 580 or newer.
 
 `stop-jobs.sh batch` stops the queue loader and deletes the team Jobs. `stop-jobs.sh slurm` cancels every Slurm job. Neither command uninstalls Kueue or Slinky, and neither launches or terminates an instance.
 

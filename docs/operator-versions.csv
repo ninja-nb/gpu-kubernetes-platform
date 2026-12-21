@@ -1,0 +1,29 @@
+component,category,chart,chart_version,image,installed_whole_gpu,installed_mig,source
+RKE2,platform,rke2,v1.37.3+rke2r1,,yes,yes,cluster/versions.env RKE2_VERSION
+Helm,platform,helm,v3.19.4,,yes,yes,cluster/versions.env HELM_VERSION
+NVIDIA GPU Operator,operator,nvidia/gpu-operator,v26.7.3,nvcr.io/nvidia/gpu-operator:v26.7.3,yes,yes,cluster/versions.env GPU_OPERATOR_VERSION
+Node Feature Discovery,operand,node-feature-discovery,0.20.1,registry.k8s.io/nfd/node-feature-discovery:v0.20.1,yes,yes,"gpu-operator v26.7.3 dependency; nfd.enabled defaults to true and is not overridden"
+DRA driver for NVIDIA GPUs,operand,gpu-operator,v0.5.1,nvcr.io/nvidia/dra-driver-nvidia-gpu:v0.5.1,yes,yes,gpu-operator v26.7.3 chart default; deployed by GPUCluster
+DRA validator,operand,gpu-operator,v26.7.3,nvcr.io/nvidia/gpu-operator:v26.7.3,yes,yes,validator.version is empty so the chart uses appVersion v26.7.3
+DCGM Exporter,operand,gpu-operator,4.7.0-4.9.0,nvcr.io/nvidia/k8s/dcgm-exporter:4.7.0-4.9.0-distroless,yes,no,chart default on the whole-GPU path; cluster/gpu-operator/values-mig.yaml sets dcgmExporter.enabled false
+Standalone DCGM,operand,gpu-operator,4.7.0,nvcr.io/nvidia/cloud-native/dcgm:4.7.0-ubuntu24.04,no,no,dcgm.enabled defaults to false
+ComputeDomains controller,operand,gpu-operator,v0.5.1,nvcr.io/nvidia/dra-driver-nvidia-gpu:v0.5.1,no,no,cluster/gpu-operator values set draDriver.computeDomains.enabled false
+NVIDIA GPU driver (operator-managed),operand,gpu-operator,595.91.07,nvcr.io/nvidia/driver:595.91.07,no,no,"driver.enabled is false and clusterPolicy.deployCR is false. The host driver comes from the Lambda image and must be 580 or newer. This repo does not pin that host version."
+NVIDIA Container Toolkit,operand,gpu-operator,v1.20.2,nvcr.io/nvidia/k8s/container-toolkit:v1.20.2,no,no,ClusterPolicy is not deployed. The toolkit settings in values.yaml are not applied on the GPUCluster path.
+NVIDIA Device Plugin,operand,gpu-operator,v0.20.2,nvcr.io/nvidia/k8s-device-plugin:v0.20.2,no,no,ClusterPolicy is not deployed. GPUs are published by the DRA driver.
+GPU Feature Discovery,operand,gpu-operator,v0.20.2,nvcr.io/nvidia/k8s-device-plugin:v0.20.2,no,no,ClusterPolicy is not deployed
+MIG Manager,operand,gpu-operator,v0.15.2,nvcr.io/nvidia/cloud-native/k8s-mig-manager:v0.15.2,no,no,ClusterPolicy is not deployed. With --mig the host creates the 1g.5gb slices before RKE2 starts.
+Kueue,operator,oci://registry.k8s.io/kueue/charts/kueue,0.21.0,registry.k8s.io/kueue/kueue:v0.21.0,yes,yes,cluster/versions.env KUEUE_VERSION. KueueViz stays off (enableKueueViz defaults to false).
+cert-manager controller,operator,oci://quay.io/jetstack/charts/cert-manager,v1.21.2,quay.io/jetstack/cert-manager-controller:v1.21.2,yes,yes,slinky/versions.env CERT_MANAGER_VERSION
+cert-manager webhook,operand,cert-manager,v1.21.2,quay.io/jetstack/cert-manager-webhook:v1.21.2,yes,yes,installed with the cert-manager chart
+cert-manager cainjector,operand,cert-manager,v1.21.2,quay.io/jetstack/cert-manager-cainjector:v1.21.2,yes,yes,installed with the cert-manager chart
+cert-manager startupapicheck,operand,cert-manager,v1.21.2,quay.io/jetstack/cert-manager-startupapicheck:v1.21.2,yes,yes,Helm hook job from the cert-manager chart
+Slurm operator,operator,oci://ghcr.io/slinkyproject/charts/slurm-operator,1.2.3,ghcr.io/slinkyproject/slurm-operator:1.2.3,yes,yes,slinky/versions.env SLINKY_VERSION. Image tag is empty in the chart so it uses appVersion 1.2.3.
+Slurm operator webhook,operand,slurm-operator,1.2.3,ghcr.io/slinkyproject/slurm-operator-webhook:1.2.3,yes,yes,webhook.enabled defaults to true
+Slurm operator CRDs,operand,oci://ghcr.io/slinkyproject/charts/slurm-operator-crds,1.2.3,,yes,yes,same SLINKY_VERSION. CRD chart has no workload image.
+Slurm controller (slurmctld),workload,oci://ghcr.io/slinkyproject/charts/slurm,1.2.3,ghcr.io/slinkyproject/slurmctld:26.05-ubuntu26.04,yes,yes,Slurm chart appVersion 26.05. Controller persistence is disabled in slinky values.
+Slurm worker (slurmd),workload,slurm,1.2.3,ghcr.io/slinkyproject/slurmd:26.05-ubuntu26.04,yes,yes,whole-GPU nodeset requests nvidia.com/gpu 1; MIG nodeset requests the 1g.5gb slices
+Slurm REST API (slurmrestd),workload,slurm,1.2.3,ghcr.io/slinkyproject/slurmrestd:26.05-ubuntu26.04,yes,yes,chart renders the REST API with no enabled switch
+Slurm accounting (slurmdbd),workload,slurm,1.2.3,ghcr.io/slinkyproject/slurmdbd:26.05-ubuntu26.04,no,no,accounting.enabled defaults to false
+Slurm login (sackd),workload,slurm,1.2.3,ghcr.io/slinkyproject/login:26.05-ubuntu26.04,no,no,loginsets is empty
+PyTorch team jobs,workload,,2.6.0,pytorch/pytorch:2.6.0-cuda12.6-cudnn9-runtime,yes,yes,cluster/versions.env PYTORCH_IMAGE. This is the job image, not an operator.

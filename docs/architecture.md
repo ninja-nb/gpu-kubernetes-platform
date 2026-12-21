@@ -20,7 +20,7 @@ Go provider  --HTTP-->  Lambda Cloud API
 one on-demand GPU instance (only after an approved apply)
     |
     v
-RKE2 + NVIDIA GPU Operator, then Kueue and three PyTorch jobs
+RKE2 + NVIDIA GPU Operator, then Kueue and three PyTorch jobs, then Slinky
 ```
 
 The provider is the lifecycle owner. Create, refresh, and destroy go through `lambda_instance`. A `local-exec` provisioner is not used to launch or terminate. An external data source is not used as a stand-in for that lifecycle.
@@ -47,11 +47,11 @@ There is no official Lambda Terraform provider. The community provider last publ
 
 ## Cluster on that instance
 
-The node is Ubuntu from Lambda's default image, which already has an NVIDIA driver. That driver must be 580 or newer. An older driver stops the install, and this repo does not replace it. RKE2 is a single server. The API is reachable through an SSH tunnel rather than the public internet. The NVIDIA GPU Operator is pinned and told to use the host driver (`driver.enabled: false`). It deploys a GPUCluster named `gpu-cluster` and the DRA driver, and it does not deploy a ClusterPolicy or the device plugin. Kueue gives team A a nominal GPU quota of 1 and lets teams B and C borrow that GPU only while it is idle. PyTorch jobs request `nvidia.com/gpu: 1` in both requests and limits. Kueue charges the request. Pins are in `cluster/versions.env`. `scripts/up.sh` installs this stack after apply. `scripts/validate.sh` requires `nvidia-smi`, a Ready node, `gpucluster/gpu-cluster` ready, and one GPU device on a ResourceSlice. DRA devices do not appear in `node.status.allocatable`.
+The node is Ubuntu from `lambda-stack-24-04`. That image already has an NVIDIA driver. The driver must be 580 or newer. An older driver stops the install, and this repo does not replace it. When `terraform.tfvars` sets neither `image_family` nor `image_id`, `scripts/up.sh` passes `lambda-stack-24-04` itself. RKE2 is a single server. The API is reachable through an SSH tunnel rather than the public internet. The NVIDIA GPU Operator is pinned and told to use the host driver (`driver.enabled: false`). It deploys a GPUCluster named `gpu-cluster` and the DRA driver. ClusterPolicy, the device plugin, and the container toolkit stay off. Kueue gives team A a nominal GPU quota of 1 and lets teams B and C borrow that GPU only while it is idle. PyTorch jobs request `nvidia.com/gpu: 1` in both requests and limits. Kueue charges the request. Slinky installs after those jobs: cert-manager v1.21.2, slurm-operator 1.2.3, and Slurm 26.05. The Slurm worker stays Pending until the team jobs release the GPU. Pins are in `cluster/versions.env` and `slinky/versions.env`, and the full list is in [cluster/README.md](../cluster/README.md). `scripts/up.sh` installs this stack after apply. `scripts/validate.sh` requires `nvidia-smi`, a Ready node, `gpucluster/gpu-cluster` ready, and one GPU device on a ResourceSlice. DRA devices do not appear in `node.status.allocatable`.
 
 Adding workers means more `lambda_instance` resources that join the existing RKE2 server. The operator and Kueue stay cluster-scoped. This repository is the single-node version of that design.
 
-`scripts/up.sh --mig` is a separate profile for one A100 40 GB. The host creates seven `1g.5gb` slices before RKE2 starts. The same GPUCluster publishes those slices as `gpu.nvidia.com` devices with `type=mig` and `profile=1g.5gb`. A DeviceClass maps them to `nvidia.com/mig-1g.5gb`. Team quotas are 3, 2, and 2 slices, with no borrowing. Team A submits 4 jobs and teams B and C submit 3, each asking for one slice, so one job per team stays suspended. The A10 whole-GPU path stays the default. The plan and the checks are in [a100-mig.md](a100-mig.md).
+`scripts/up.sh --mig` is a separate profile for one A100 40 GB. The host creates seven `1g.5gb` slices before RKE2 starts. The same GPUCluster publishes those slices as `gpu.nvidia.com` devices with `type=mig` and `profile=1g.5gb`. A DeviceClass maps them to `nvidia.com/mig-1g.5gb`. DCGM Exporter stays off, and `gpu-cluster` stays `notReady` because the validator looks for a `type=gpu` device. Team quotas are 3, 2, and 2 slices, with no borrowing. Team A submits 4 jobs and teams B and C submit 3, each asking for one slice, so seven jobs run and one job per team stays suspended. Slinky still installs afterward, and its worker stays Pending while those slices are held. The A10 whole-GPU path stays the default. The plan and the checks are in [a100-mig.md](a100-mig.md).
 
 ## Kueue terms
 

@@ -178,7 +178,7 @@ echo
 if [[ "$mig" -eq 1 ]]; then
   echo "Team A runs 3 of 4 jobs. Teams B and C run 2 of 3. The extra job in each namespace stays suspended."
   echo "On the instance: nvidia-smi -L    # one A100 and seven MIG 1g.5gb devices"
-  echo "Stop as soon as the three logs show a slice-sized vram_total."
+  echo "Stop as soon as a running log shows a slice-sized vram_total."
 else
   echo "One GPU job runs at a time. The other two teams stay queued. Finished jobs are submitted again, so the queues stay loaded."
 fi

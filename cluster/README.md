@@ -6,7 +6,61 @@ RKE2, the NVIDIA GPU Operator, Kueue, and Slinky, installed over SSH onto the in
 
 Terraform launches one Lambda GPU. RKE2 runs on that machine. The GPU Operator publishes the card through DRA, as one GPU or as seven `1g.5gb` slices. Kueue admits the team jobs. Slinky runs Slurm on the same node, and its worker stays Pending until those jobs release the GPU. The queue page shows both.
 
-RKE2 is pinned in `versions.env`. The API listens on the node so pods can reach the cluster service, and port 6443 is dropped for every other source. Use the SSH tunnel for kubectl. Traefik and ServiceLB are disabled. The GPU Operator chart is pinned and installed with `driver.enabled: false` because the Lambda image already has the driver. That driver must be 580 or newer. An older driver stops the install, and this repo does not replace it. The chart deploys a GPUCluster and the DRA driver, and it does not deploy a ClusterPolicy or the device plugin. The toolkit is pointed at RKE2's containerd socket. Readiness is a ResourceSlice, not an allocatable `nvidia.com/gpu`.
+One GPU, one team at a time. Team A is admitted. Teams B and C stay queued.
+
+![One GPU, one team at a time](../docs/images/one-gpu-one-team.png)
+
+| Team | GPU quota | CPU | Memory | Jobs |
+| --- | --- | --- | --- | --- |
+| A | 1 | 8 | 48Gi | 1, admitted |
+| B | 0, borrow 1 | 0, borrow 8 | 0, borrow 48Gi | 1, queued |
+| C | 0, borrow 1 | 0, borrow 8 | 0, borrow 48Gi | 1, queued |
+
+Three `train` jobs share the cohort. Kueue admits team A. Teams B and C borrow that GPU only while team A is idle.
+
+RKE2 is pinned in `versions.env`. The API listens on the node so pods can reach the cluster service, and port 6443 is dropped for every other source. Use the SSH tunnel for kubectl. Traefik and ServiceLB are disabled. The GPU Operator chart is pinned and installed with `driver.enabled: false` because the Lambda image already has the driver. That driver must be 580 or newer. An older driver stops the install, and this repo does not replace it. The chart deploys a GPUCluster and the DRA driver, and it does not deploy a ClusterPolicy, the device plugin, or the container toolkit. Readiness is a ResourceSlice, not an allocatable `nvidia.com/gpu`.
+
+## Versions
+
+`scripts/up.sh` installs these pins on `lambda-stack-24-04`. Chart pins are in `cluster/versions.env` and `slinky/versions.env`. Operand tags are the defaults from GPU Operator v26.7.3, cert-manager v1.21.2, and Slinky 1.2.3. The same rows are in [docs/operator-versions.csv](../docs/operator-versions.csv).
+
+| Component | Version | Image | Whole GPU | MIG |
+| --- | --- | --- | --- | --- |
+| RKE2 | v1.37.3+rke2r1 | | yes | yes |
+| Helm | v3.19.4 | | yes | yes |
+| NVIDIA GPU Operator | v26.7.3 | `nvcr.io/nvidia/gpu-operator:v26.7.3` | yes | yes |
+| Node Feature Discovery | 0.20.1 | `registry.k8s.io/nfd/node-feature-discovery:v0.20.1` | yes | yes |
+| DRA driver for NVIDIA GPUs | v0.5.1 | `nvcr.io/nvidia/dra-driver-nvidia-gpu:v0.5.1` | yes | yes |
+| DRA validator | v26.7.3 | `nvcr.io/nvidia/gpu-operator:v26.7.3` | yes | yes |
+| DCGM Exporter | 4.7.0-4.9.0 | `nvcr.io/nvidia/k8s/dcgm-exporter:4.7.0-4.9.0-distroless` | yes | no |
+| Kueue | 0.21.0 | `registry.k8s.io/kueue/kueue:v0.21.0` | yes | yes |
+| cert-manager controller | v1.21.2 | `quay.io/jetstack/cert-manager-controller:v1.21.2` | yes | yes |
+| cert-manager webhook | v1.21.2 | `quay.io/jetstack/cert-manager-webhook:v1.21.2` | yes | yes |
+| cert-manager cainjector | v1.21.2 | `quay.io/jetstack/cert-manager-cainjector:v1.21.2` | yes | yes |
+| cert-manager startupapicheck | v1.21.2 | `quay.io/jetstack/cert-manager-startupapicheck:v1.21.2` | yes | yes |
+| Slurm operator | 1.2.3 | `ghcr.io/slinkyproject/slurm-operator:1.2.3` | yes | yes |
+| Slurm operator webhook | 1.2.3 | `ghcr.io/slinkyproject/slurm-operator-webhook:1.2.3` | yes | yes |
+| Slurm operator CRDs | 1.2.3 | | yes | yes |
+| Slurm controller (`slurmctld`) | 26.05 | `ghcr.io/slinkyproject/slurmctld:26.05-ubuntu26.04` | yes | yes |
+| Slurm worker (`slurmd`) | 26.05 | `ghcr.io/slinkyproject/slurmd:26.05-ubuntu26.04` | yes | yes |
+| Slurm REST API (`slurmrestd`) | 26.05 | `ghcr.io/slinkyproject/slurmrestd:26.05-ubuntu26.04` | yes | yes |
+| PyTorch team jobs | 2.6.0 | `pytorch/pytorch:2.6.0-cuda12.6-cudnn9-runtime` | yes | yes |
+
+These chart defaults stay off. `clusterPolicy.deployCR` is false, and the values turn the rest off.
+
+| Component | Chart default | Why it stays off |
+| --- | --- | --- |
+| Operator-managed NVIDIA driver | 595.91.07 | `driver.enabled` is false. The Lambda image driver stays, and it must be 580 or newer. |
+| NVIDIA Container Toolkit | v1.20.2 | ClusterPolicy is off. |
+| NVIDIA Device Plugin | v0.20.2 | ClusterPolicy is off. The DRA driver publishes the GPU. |
+| GPU Feature Discovery | v0.20.2 | ClusterPolicy is off. |
+| MIG Manager | v0.15.2 | ClusterPolicy is off. With `--mig`, the host creates the `1g.5gb` slices before RKE2 starts. |
+| Standalone DCGM | 4.7.0 | `dcgm.enabled` defaults to false. |
+| ComputeDomains controller | v0.5.1 | `draDriver.computeDomains.enabled` is false. |
+| DCGM Exporter on MIG | 4.7.0-4.9.0 | `cluster/gpu-operator/values-mig.yaml` sets `dcgmExporter.enabled` false. |
+| KueueViz | 0.21.0 | `enableKueueViz` defaults to false. |
+| Slurm accounting (`slurmdbd`) | 26.05 | `accounting.enabled` defaults to false. |
+| Slurm login (`sackd`) | 26.05 | `loginsets` is empty. |
 
 ## Run it
 

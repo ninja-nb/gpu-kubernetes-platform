@@ -66,7 +66,7 @@ That command is billed-side cleanup. It is not part of the test suite.
 
 ## Cluster on the instance that is already running
 
-`scripts/deploy.sh` does not create an instance. It SSHes to `terraform output public_ip`, checks `nvidia-smi`, refuses a driver older than 580, installs RKE2, firewalls port 6443, and installs the GPU Operator with the host driver left in place. The chart deploys a GPUCluster and the DRA driver. The device plugin is not installed.
+`scripts/deploy.sh` does not create an instance. It SSHes to `terraform output public_ip`, checks `nvidia-smi`, refuses a driver older than 580, installs RKE2, firewalls port 6443, and installs the GPU Operator with the host driver left in place. The chart deploys a GPUCluster and the DRA driver. ClusterPolicy, the device plugin, and the container toolkit stay off. Kueue and Slinky are later steps in `scripts/up.sh`.
 
 ```bash
 export SSH_IDENTITY="$HOME/.ssh/id_ed25519_github_signing"
