@@ -18,6 +18,10 @@ One GPU, one team at a time. Team A is admitted. Teams B and C stay queued.
 
 Three `train` jobs share the cohort. Kueue admits team A. Teams B and C borrow that GPU only while team A is idle.
 
+One A100, seven `1g.5gb` slices. Each team owns its quota. Team A submits 4 batch jobs and is admitted 3. Teams B and C submit 3 and are admitted 2.
+
+![Seven MIG slices, no borrowing](../docs/images/mig-slices.png)
+
 RKE2 is pinned in `versions.env`. The API listens on the node so pods can reach the cluster service, and port 6443 is dropped for every other source. Use the SSH tunnel for kubectl. Traefik and ServiceLB are disabled. The GPU Operator chart is pinned and installed with `driver.enabled: false` because the Lambda image already has the driver. That driver must be 580 or newer. An older driver stops the install, and this repo does not replace it. The chart deploys a GPUCluster and the DRA driver, and it does not deploy a ClusterPolicy, the device plugin, or the container toolkit. Readiness is a ResourceSlice, not an allocatable `nvidia.com/gpu`.
 
 ## Versions
