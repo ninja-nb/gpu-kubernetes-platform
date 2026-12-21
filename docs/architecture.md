@@ -51,7 +51,7 @@ The node is Ubuntu from Lambda's default image, which already has an NVIDIA driv
 
 Adding workers means more `lambda_instance` resources that join the existing RKE2 server. The operator and Kueue stay cluster-scoped. This repository is the single-node version of that design.
 
-`scripts/up.sh --mig` is a separate profile for one A100 40 GB. The host creates seven `1g.5gb` slices before RKE2 starts. The same GPUCluster publishes those slices as `mig.nvidia.com` devices on a ResourceSlice. A DeviceClass maps them to `nvidia.com/mig-1g.5gb`. Team quotas are 3, 2, and 2 slices, with no borrowing. Team A submits 4 jobs and teams B and C submit 3, each asking for one slice, so one job per team stays suspended. The A10 whole-GPU path stays the default. The plan and the checks are in [a100-mig.md](a100-mig.md).
+`scripts/up.sh --mig` is a separate profile for one A100 40 GB. The host creates seven `1g.5gb` slices before RKE2 starts. The same GPUCluster publishes those slices as `gpu.nvidia.com` devices with `type=mig` and `profile=1g.5gb`. A DeviceClass maps them to `nvidia.com/mig-1g.5gb`. Team quotas are 3, 2, and 2 slices, with no borrowing. Team A submits 4 jobs and teams B and C submit 3, each asking for one slice, so one job per team stays suspended. The A10 whole-GPU path stays the default. The plan and the checks are in [a100-mig.md](a100-mig.md).
 
 ## Kueue terms
 

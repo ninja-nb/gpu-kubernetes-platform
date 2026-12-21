@@ -94,6 +94,7 @@ Set three values in `terraform/terraform.tfvars`:
 * `instance_type_name` — the `name` field from a 1-GPU row
 * `region_name` — one region from that row's `regions_with_capacity_available`
 * `ssh_key_name` — the `name` from `ssh-keys`
+* `image_family` — `lambda-stack-24-04`. The default 22.04 image ships driver 570, and this cluster stops when the driver is older than 580.
 
 Leave `confirm_paid_instance = false` in the file. `scripts/up.sh` passes `confirm_paid_instance=true` only for the apply it runs. Capacity can disappear between this listing and apply. If apply reports no capacity, list instance types again and change the type or region.
 
@@ -130,7 +131,7 @@ scripts/up.sh --mig
 
 `up.sh --mig` calls `mig-check` before the first apply and exits if that type and region are not in the candidate list. A later run reuses the instance already in Terraform state.
 
-On the instance, `nvidia-smi -L` lists one A100 and seven `MIG 1g.5gb` devices. Those seven slices are created before RKE2 starts. `kubectl` shows `gpucluster/gpu-cluster` ready and seven `mig.nvidia.com` devices on a ResourceSlice, and the three job logs report a `vram_total` of about 5 GB. The Lambda console still graphs one physical GPU. Run `scripts/stop.sh` when you have seen that. Details are in [a100-mig.md](a100-mig.md).
+On the instance, `nvidia-smi -L` lists one A100 and seven `MIG 1g.5gb` devices. Those seven slices are created before RKE2 starts. `kubectl` shows the DRA driver ready and seven `gpu.nvidia.com` devices with `profile=1g.5gb` on a ResourceSlice, and the three job logs report a `vram_total` of about 5 GB. The Lambda console still graphs one physical GPU. Run `scripts/stop.sh` when you have seen that. Details are in [a100-mig.md](a100-mig.md).
 
 When it finishes it prints the public IP, the hourly price, and this address:
 

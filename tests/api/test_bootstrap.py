@@ -160,8 +160,8 @@ def test_install_checks_the_gpu_before_rke2_and_writes_a_local_kubeconfig(tmp_pa
     deviceclass = next(call[1] for call in runner.calls if call[1] and "kind: DeviceClass" in call[1])
     assert "name: nvidia-gpu" in deviceclass
     assert "extendedResourceName: nvidia.com/gpu" in deviceclass
-    assert 'device.driver == "gpu.nvidia.com"' in deviceclass
-    assert "mig.nvidia.com" not in deviceclass
+    assert 'device.driver == "gpu.nvidia.com" && device.attributes["gpu.nvidia.com"].type == "gpu"' in deviceclass
+    assert 'type == "mig"' not in deviceclass
     written = destination.read_text(encoding="utf-8")
     assert "server: https://127.0.0.1:6443" in written
     assert destination.stat().st_mode & 0o777 == 0o600
@@ -202,6 +202,8 @@ def test_validate_waits_for_a_resourceslice_gpu():
     assert ".status.allocatable" not in bootstrap.VALIDATE_SCRIPT
     assert "seq 1 18" in bootstrap.VALIDATE_MIG_SCRIPT
     assert "sleep 10" in bootstrap.VALIDATE_MIG_SCRIPT
+    assert "nvidia-dra-driver-kubelet-plugin" in bootstrap.VALIDATE_MIG_SCRIPT
+    assert 'count_devices gpu.nvidia.com mig 1g.5gb' in bootstrap.VALIDATE_MIG_SCRIPT
     assert ".status.allocatable" not in bootstrap.VALIDATE_MIG_SCRIPT
 
 
@@ -224,6 +226,7 @@ def test_mig_install_applies_the_slice_deviceclass_and_keeps_the_host_driver(tmp
     assert "clusterPolicy:\n  deployCR: false" in values
     assert "gpuCluster:\n  deployCR: true" in values
     assert "computeDomains:\n    enabled: false" in values
+    assert "dcgmExporter:\n  enabled: false" in values
     assert "/var/lib/rancher/rke2/agent/etc/containerd/config.toml" in values
     assert "/run/k3s/containerd/containerd.sock" in values
     script = bootstrap.upload_values_script(values)
@@ -243,23 +246,24 @@ def test_mig_install_applies_the_slice_deviceclass_and_keeps_the_host_driver(tmp
     assert not any(call[1] and "nvidia.com/mig.config" in call[1] for call in runner.calls)
     mig_class = next(call[1] for call in runner.calls if call[1] and "name: nvidia-mig-1g-5gb" in call[1])
     assert "extendedResourceName: nvidia.com/mig-1g.5gb" in mig_class
-    assert 'device.driver == "mig.nvidia.com"' in mig_class
-    assert "seven 1g.5gb slices and no other MIG profile" in mig_class
+    assert 'device.driver == "gpu.nvidia.com" && device.attributes["gpu.nvidia.com"].type == "mig" && device.attributes["gpu.nvidia.com"].profile == "1g.5gb"' in mig_class
+    assert 'device.driver == "mig.nvidia.com"' not in mig_class
     assert any(call[1] and "name: nvidia-gpu" in call[1] for call in runner.calls)
 
 
 def test_mig_validate_requires_seven_devices():
     report = (
-        "node_ready=true\nnvidia_smi=ok\ngpucluster_ready=true\ngpu_devices=0\n"
-        "mig_listed=true\nmig_devices=7\n"
+        "node_ready=true\nnvidia_smi=ok\ngpucluster_ready=false\ndra_driver_ready=true\n"
+        "gpu_devices=0\nmig_listed=true\nmig_devices=7\n"
     )
     bootstrap.validate_report_ok(bootstrap.parse_validate_report(report, mig=True), mig=True)
-    with pytest.raises(ClusterError, match="GPUCluster"):
+    with pytest.raises(ClusterError, match="DRA driver"):
         bootstrap.validate_report_ok(
             {
                 "nvidia_smi": "ok",
                 "node_ready": "true",
                 "gpucluster_ready": "false",
+                "dra_driver_ready": "false",
                 "gpu_devices": "0",
                 "mig_listed": "true",
                 "mig_devices": "7",
@@ -271,14 +275,14 @@ def test_mig_validate_requires_seven_devices():
             {
                 "nvidia_smi": "ok",
                 "node_ready": "true",
-                "gpucluster_ready": "true",
+                "gpucluster_ready": "false",
+                "dra_driver_ready": "true",
                 "gpu_devices": "0",
                 "mig_listed": "true",
                 "mig_devices": "1",
             },
             mig=True,
         )
-    assert "mig.nvidia.com" in bootstrap.VALIDATE_MIG_SCRIPT
     assert "nvidia.com/mig.config" not in bootstrap.VALIDATE_MIG_SCRIPT
     assert "sleep 10" in bootstrap.VALIDATE_MIG_SCRIPT
     validate = bootstrap.VALIDATE_MIG_SCRIPT

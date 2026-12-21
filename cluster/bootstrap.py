@@ -273,7 +273,15 @@ def parse_validate_report(report: str, mig: bool = False) -> dict[str, str]:
         key, value = line.split("=", 1)
         fields[key.strip()] = value.strip()
     required = (
-        ("nvidia_smi", "node_ready", "gpucluster_ready", "gpu_devices", "mig_listed", "mig_devices")
+        (
+            "nvidia_smi",
+            "node_ready",
+            "gpucluster_ready",
+            "dra_driver_ready",
+            "gpu_devices",
+            "mig_listed",
+            "mig_devices",
+        )
         if mig
         else ("nvidia_smi", "node_ready", "gpucluster_ready", "gpu_devices")
     )
@@ -288,7 +296,10 @@ def validate_report_ok(fields: Mapping[str, str], mig: bool = False) -> None:
         raise ClusterError("nvidia-smi failed")
     if fields["node_ready"] != "true":
         raise ClusterError("rke2 node is not Ready")
-    if fields.get("gpucluster_ready") != "true":
+    if mig:
+        if fields.get("dra_driver_ready") != "true":
+            raise ClusterError("NVIDIA DRA driver is not ready")
+    elif fields.get("gpucluster_ready") != "true":
         raise ClusterError("GPUCluster gpu-cluster is not ready")
     if mig:
         if fields.get("mig_listed") != "true":
@@ -309,16 +320,23 @@ def validate_report_ok(fields: Mapping[str, str], mig: bool = False) -> None:
 
 
 # device.driver in a DeviceClass selector is the ResourceSlice spec.driver.
+# GPU Operator v26 publishes whole GPUs and MIG slices on that same driver.
+# A whole GPU has attribute type=gpu. A slice has type=mig and a profile.
 # GPUCluster STATUS is the lowercase word ready. notReady does not contain it.
 _COUNT_DEVICES_FN = """count_devices() {
   driver="$1"
+  want_type="$2"
+  want_profile="${3:-}"
   total=0
-  while IFS= read -r n; do
-    case "$n" in
-      ''|*[!0-9]*) continue ;;
-    esac
-    total=$((total + n))
-  done < <(sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get resourceslices.resource.k8s.io -o go-template="{{range .items}}{{if eq .spec.driver \\"$driver\\"}}{{if .spec.devices}}{{println (len .spec.devices)}}{{end}}{{end}}{{end}}" 2>/dev/null || true)
+  while read -r typ profile; do
+    if [[ "$typ" != "$want_type" ]]; then
+      continue
+    fi
+    if [[ -n "$want_profile" && "$profile" != "$want_profile" ]]; then
+      continue
+    fi
+    total=$((total + 1))
+  done < <(sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get resourceslices.resource.k8s.io -o go-template="{{range .items}}{{if eq .spec.driver \\"$driver\\"}}{{range .spec.devices}}{{with index .attributes \\"type\\"}}{{.string}}{{end}} {{with index .attributes \\"profile\\"}}{{.string}}{{end}}{{println}}{{end}}{{end}}{{end}}" 2>/dev/null || true)
   printf '%s\\n' "$total"
 }"""
 
@@ -332,12 +350,13 @@ spec:
   extendedResourceName: nvidia.com/gpu
   selectors:
     - cel:
-        expression: device.driver == "gpu.nvidia.com"
+        expression: device.driver == "gpu.nvidia.com" && device.attributes["gpu.nvidia.com"].type == "gpu"
 EOF
 """
 
-# The mig.nvidia.com selector is correct only because remote-install.sh creates
-# seven 1g.5gb slices and no other MIG profile.
+# The DRA driver name stays gpu.nvidia.com for slices. The operator's own
+# DeviceClass is named mig.nvidia.com and selects type=mig on that driver.
+# The profile keeps a 1g.5gb request from matching any other slice shape.
 DEVICECLASS_MIG_SCRIPT = """set -euo pipefail
 sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml apply -f - <<'EOF'
 apiVersion: resource.k8s.io/v1
@@ -347,9 +366,8 @@ metadata:
 spec:
   extendedResourceName: nvidia.com/mig-1g.5gb
   selectors:
-    # remote-install.sh creates seven 1g.5gb slices and no other MIG profile.
     - cel:
-        expression: device.driver == "mig.nvidia.com"
+        expression: device.driver == "gpu.nvidia.com" && device.attributes["gpu.nvidia.com"].type == "mig" && device.attributes["gpu.nvidia.com"].profile == "1g.5gb"
 EOF
 """
 
@@ -379,7 +397,7 @@ for attempt in $(seq 1 18); do
   else
     gpucluster_ready=false
   fi
-  gpus="$(count_devices gpu.nvidia.com)"
+  gpus="$(count_devices gpu.nvidia.com gpu)"
   gpus="${gpus:-0}"
   echo "gpu_check gpucluster_ready=${gpucluster_ready} gpu_devices=${gpus} attempt=${attempt}"
   if [[ "$gpucluster_ready" == true && "$gpus" =~ ^[0-9]+$ && "$gpus" -ge 1 ]]; then
@@ -406,6 +424,7 @@ fi
 gpus=0
 mig_devices=0
 gpucluster_ready=false
+dra_driver_ready=false
 listed=false
 smi=""
 for attempt in $(seq 1 18); do
@@ -415,23 +434,32 @@ for attempt in $(seq 1 18); do
   else
     listed=false
   fi
+  # GPU Operator v26.7 keeps gpu-cluster notReady on an all-MIG node: its
+  # validator claims a type=gpu device, and a fully partitioned A100 has none.
+  # The DRA kubelet plugin is the operand that publishes the slices.
   if sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get gpucluster gpu-cluster --no-headers 2>/dev/null | grep -q ready; then
     gpucluster_ready=true
   else
     gpucluster_ready=false
   fi
-  gpus="$(count_devices gpu.nvidia.com)"
-  mig_devices="$(count_devices mig.nvidia.com)"
+  driver_counts="$(sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml -n gpu-operator get daemonset nvidia-dra-driver-kubelet-plugin -o go-template='{{.status.numberReady}} {{.status.desiredNumberScheduled}}' 2>/dev/null || true)"
+  if [[ "$driver_counts" == "1 1" ]]; then
+    dra_driver_ready=true
+  else
+    dra_driver_ready=false
+  fi
+  gpus="$(count_devices gpu.nvidia.com gpu)"
+  mig_devices="$(count_devices gpu.nvidia.com mig 1g.5gb)"
   gpus="${gpus:-0}"
   mig_devices="${mig_devices:-0}"
-  echo "mig_check listed=${listed} gpucluster_ready=${gpucluster_ready} gpu_devices=${gpus} mig_devices=${mig_devices} attempt=${attempt}"
-  if [[ "$listed" == true && "$gpucluster_ready" == true && "$mig_devices" == "7" ]]; then
+  echo "mig_check listed=${listed} gpucluster_ready=${gpucluster_ready} dra_driver_ready=${dra_driver_ready} gpu_devices=${gpus} mig_devices=${mig_devices} attempt=${attempt}"
+  if [[ "$listed" == true && "$dra_driver_ready" == true && "$mig_devices" == "7" ]]; then
     break
   fi
   sleep 10
 done
 # The mode change is finished. The guest agent can hold the card again.
-if [[ "$listed" == true && "$gpucluster_ready" == true && "$mig_devices" == "7" ]]; then
+if [[ "$listed" == true && "$dra_driver_ready" == true && "$mig_devices" == "7" ]]; then
   if systemctl cat lambda-guest-agent.service >/dev/null 2>&1; then
     sudo systemctl start lambda-guest-agent.service
   fi
@@ -447,6 +475,7 @@ else
   echo "mig_listed=false"
 fi
 echo "gpucluster_ready=${gpucluster_ready}"
+echo "dra_driver_ready=${dra_driver_ready}"
 echo "gpu_devices=${gpus:-0}"
 echo "mig_devices=${mig_devices:-0}"
 """
@@ -493,7 +522,7 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[common],
         help="Require nvidia-smi, a Ready node, a ready GPUCluster, and a published GPU device",
     )
-    validate_parser.add_argument("--mig", action="store_true", help="Require seven mig.nvidia.com devices")
+    validate_parser.add_argument("--mig", action="store_true", help="Require seven 1g.5gb MIG slices")
     return parser
 
 

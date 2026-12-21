@@ -33,7 +33,7 @@ variable "image_id" {
 
 variable "image_family" {
   type        = string
-  description = "Optional Lambda machine image family. Leave null to use the default image. Do not set this with image_id."
+  description = "Lambda machine image family. Use lambda-stack-24-04. The default 22.04 stack image ships NVIDIA driver 570, and this cluster requires 580 or newer. Do not set this with image_id. scripts/up.sh sets lambda-stack-24-04 when terraform.tfvars names neither image."
   default     = null
 }
 

@@ -105,6 +105,10 @@ if [[ "$mig" -eq 1 ]]; then
 fi
 
 apply_args=(-var "confirm_paid_instance=true")
+# The default Lambda Stack 22.04 image ships driver 570. DRA needs 580 or newer.
+if ! grep -Eq '^[[:space:]]*image_(family|id)[[:space:]]*=' "${root}/terraform/terraform.tfvars"; then
+  apply_args+=(-var "image_family=lambda-stack-24-04")
+fi
 if [[ "$auto" -eq 1 ]]; then
   apply_args+=(-auto-approve)
   echo "==> Step 3/6: terraform apply -auto-approve (creates the instance, or leaves the existing one in place)"

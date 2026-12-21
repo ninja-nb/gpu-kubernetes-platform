@@ -22,3 +22,6 @@ gpuCluster:
 draDriver:
   computeDomains:
     enabled: false
+# The exporter claims every type=gpu device. This node has only type=mig slices.
+dcgmExporter:
+  enabled: false

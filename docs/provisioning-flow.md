@@ -90,6 +90,6 @@ flowchart TD
 
 ## MIG profile
 
-`scripts/up.sh --mig` uses the same launch path, then a different GPU layout. Before RKE2 starts, the host creates seven `1g.5gb` slices. The operator values leave `driver.enabled: false`, leave ClusterPolicy off, and deploy the same GPUCluster. Nothing sets `nvidia.com/mig.config`. `validate.sh --mig` waits until `nvidia-smi -L` lists MIG devices, `gpucluster/gpu-cluster` is ready, and a ResourceSlice lists 7 `mig.nvidia.com` devices.
+`scripts/up.sh --mig` uses the same launch path, then a different GPU layout. Before RKE2 starts, the host creates seven `1g.5gb` slices. The operator values leave `driver.enabled: false`, leave ClusterPolicy off, and deploy the same GPUCluster. Nothing sets `nvidia.com/mig.config`. `validate.sh --mig` waits until `nvidia-smi -L` lists MIG devices, the DRA kubelet plugin is ready, and a ResourceSlice lists 7 `1g.5gb` slices.
 
 Kueue then covers `nvidia.com/mig-1g.5gb` with nominal quotas 3, 2, and 2. Each job limit is one slice, 1 CPU, and 4Gi. Team A submits 4 jobs and teams B and C submit 3, so one job per team stays suspended on the slice quota. The container still sizes its extra tensor from `torch.cuda.mem_get_info()`. The plan is [a100-mig.md](a100-mig.md).
