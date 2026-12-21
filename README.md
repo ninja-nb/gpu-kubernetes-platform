@@ -1,8 +1,8 @@
 # GPU Kubernetes Platform
 
-A single-node GPU Kubernetes platform on [Lambda Cloud](https://docs.lambda.com/api/cloud). It provisions a GPU, installs Kubernetes and the NVIDIA stack, and schedules PyTorch jobs for several teams against one shared GPU.
+A single-node GPU Kubernetes platform on [Lambda Cloud](https://docs.lambda.com/api/cloud). One command launches one on-demand GPU, installs RKE2 and the NVIDIA GPU Operator, and uses Kueue to admit PyTorch jobs from three teams. A retry reuses the instance already in Terraform state.
 
-Teams contend for scarce GPUs. Launching the machine is the small part. The useful part is launching it once (a retry must not start a second billed GPU), exposing that GPU to Kubernetes, and deciding which team's job runs when only one GPU is free.
+On one whole GPU, team A holds the nominal quota of 1. Teams B and C borrow it while team A is idle, so one batch job is admitted and the other two stay queued. `scripts/up.sh --mig` uses one A100 40 GB. The host creates seven `1g.5gb` slices and publishes them as `nvidia.com/mig-1g.5gb`. Quotas are 3, 2, and 2, with no borrowing. Team A submits 4 batch jobs and teams B and C submit 3. Seven jobs are admitted and one job in each team stays suspended. Slinky then installs Slurm on the same node. Its worker stays Pending until those jobs release the GPU.
 
 From Terraform to the queue page.
 
