@@ -8,9 +8,9 @@ From Terraform to the queue page.
 
 ![From Terraform to the queue page](docs/images/cluster-stack.png)
 
-One GPU, one team at a time. Team A is admitted. Teams B and C stay queued.
+7 Devices on One A100 40GB GPU, see quota and jobs details.
 
-![One GPU, one team at a time](docs/images/one-gpu-one-team.png)
+![7 devices on one A100 40 GB](docs/images/mig-1g.5gb.png)
 
 ## Tech stack
 
