@@ -11,7 +11,6 @@ From Terraform to the queue page.
 7 Devices on One A100 40GB GPU, see quota and jobs details.
 
 ![7 devices on one A100 40 GB](docs/images/mig-1g.5gb.png)
-
 ## Tech stack
 
 | Layer | Choice | What it does |
