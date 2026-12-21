@@ -1,6 +1,6 @@
 # GPU Kubernetes Platform
 
-A single-node GPU Kubernetes platform on [Lambda Cloud](https://docs.lambda.com/api/cloud). One command launches one on-demand GPU, installs RKE2 and the NVIDIA GPU Operator, and uses Kueue to admit PyTorch jobs from three teams. A retry reuses the instance already in Terraform state.
+A single-node GPU Kubernetes platform on [Lambda Cloud](https://docs.lambda.com/api/cloud). One command launches one on-demand GPU, installs RKE2 (Rancher Kubernetes Engine 2) and the NVIDIA GPU Operator, and uses Kueue to admit PyTorch jobs from three teams. A retry reuses the instance already in Terraform state.
 
 On one whole GPU, team A holds the nominal quota of 1. Teams B and C borrow it while team A is idle, so one batch job is admitted and the other two stay queued. `scripts/up.sh --mig` uses one A100 40 GB. The host creates seven `1g.5gb` slices and publishes them as `nvidia.com/mig-1g.5gb`. Quotas are 3, 2, and 2, with no borrowing. Team A submits 4 batch jobs and teams B and C submit 3. Seven jobs are admitted and one job in each team stays suspended. Slinky then installs Slurm on the same node. Its worker stays Pending until those jobs release the GPU.
 
@@ -17,7 +17,7 @@ From Terraform to the queue page.
 |---|---|---|
 | GPU cloud | Lambda Cloud, one on-demand GPU | Rents one GPU. Billing stops when the instance is terminated. |
 | Provisioning | Terraform and a custom Go provider | Starts that GPU, and reuses it instead of starting a second one. |
-| Kubernetes | RKE2 v1.37.3+rke2r1 | Runs the jobs on that one machine. |
+| Kubernetes | RKE2 (Rancher Kubernetes Engine 2) v1.37.3+rke2r1 | Runs the jobs on that one machine. |
 | GPU | NVIDIA GPU Operator v26.7.3, host driver 580 or newer | Installs a GPUCluster and the DRA driver. ClusterPolicy, the device plugin, and the container toolkit stay off. A driver older than 580 stops the install. |
 | Scheduling | Kueue 0.21.0, three team queues, one GPU | Gives the GPU to one team at a time. The other two wait. |
 | Slurm | Slinky 1.2.3, Slurm 26.05 | Installs a Slurm controller after the team jobs. The worker stays Pending until those jobs release the GPU. |
