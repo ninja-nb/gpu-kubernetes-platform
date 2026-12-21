@@ -1,0 +1,24 @@
+# One slurmd pod takes every 1g.5gb slice. Slurm then divides those slices
+# across jobs. remote-install.sh replaces SLINKY_MIG_SLICES with the count
+# published on the ResourceSlice. AutoDetect names the GRES; a job asks
+# for --gres=gpu:1 and matches that name.
+configFiles:
+  gres.conf: |
+    AutoDetect=nvidia
+controller:
+  # This node has no StorageClass. The chart's default PVC stays Pending
+  # and slurmctld never starts.
+  persistence:
+    enabled: false
+  extraConfMap:
+    GresTypes: ["gpu"]
+nodesets:
+  mig:
+    scalingMode: DaemonSet
+    slurmd:
+      resources:
+        limits:
+          nvidia.com/mig-1g.5gb: 0 # SLINKY_MIG_SLICES
+partitions:
+  all:
+    enabled: true
