@@ -1,0 +1,22 @@
+# One slurmd pod asks for the whole GPU. It stays Pending while a team
+# job holds nvidia.com/gpu. scripts/stop-jobs.sh batch releases that GPU.
+configFiles:
+  gres.conf: |
+    AutoDetect=nvidia
+controller:
+  # This node has no StorageClass. The chart's default PVC stays Pending
+  # and slurmctld never starts.
+  persistence:
+    enabled: false
+  extraConfMap:
+    GresTypes: ["gpu"]
+nodesets:
+  gpu:
+    scalingMode: DaemonSet
+    slurmd:
+      resources:
+        limits:
+          nvidia.com/gpu: "1"
+partitions:
+  all:
+    enabled: true

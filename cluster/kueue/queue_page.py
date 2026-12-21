@@ -16,6 +16,14 @@ SECTIONS = (
     ("Cluster queues", [*KUBECTL, "get", "clusterqueues", "-o", "wide"]),
     ("Workloads", [*KUBECTL, "get", "workloads", "-A", "-o", "wide"]),
     ("Jobs", [*KUBECTL, "get", "jobs", "-A", "-o", "wide"]),
+    (
+        "Slurm nodes",
+        [*KUBECTL, "-n", "slurm", "exec", "slurm-controller-0", "-c", "slurmctld", "--", "sinfo", "-N", "-o", "%N %P %T %G"],
+    ),
+    (
+        "Slurm jobs",
+        [*KUBECTL, "-n", "slurm", "exec", "slurm-controller-0", "-c", "slurmctld", "--", "squeue", "-o", "%.8i %.10P %.12j %.8u %.2t %.10M %R %b"],
+    ),
 )
 
 
@@ -49,7 +57,7 @@ def page():
 </head>
 <body>
 <main>
-  <h1>Queues, refreshed every 5 seconds</h1>
+  <h1>Queues and Slurm, refreshed every 5 seconds</h1>
   %s
 </main>
 </body>

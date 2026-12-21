@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
-# Stop the team jobs and install Slinky on the MIG instance already in
-# Terraform state. Does not launch or terminate an instance.
+# Install Slinky on the instance already in Terraform state.
+# Does not stop team jobs and does not launch or terminate an instance.
 # slinky/install.sh --test only reruns the one-slice Slurm job.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+profile="gpu"
 action="install"
-if [[ "${1:-}" == "--test" ]]; then
-  action="test"
-elif [[ -n "${1:-}" ]]; then
-  echo "usage: slinky/install.sh [--test]" >&2
-  exit 1
-fi
+for arg in "$@"; do
+  case "$arg" in
+    --mig) profile="mig" ;;
+    --test) action="test" ;;
+    *)
+      echo "usage: slinky/install.sh [--mig] [--test]" >&2
+      exit 1
+      ;;
+  esac
+done
 if [[ -z "${SSH_IDENTITY:-}" ]]; then
   echo "error: set SSH_IDENTITY to the private key registered with Lambda" >&2
   exit 1
@@ -36,10 +41,12 @@ ssh_opts=(
 )
 if [[ "$action" == "test" ]]; then
   remote_script="test-job.sh"
+  remote_args=""
   echo "==> ${remote} running the Slinky test job"
 else
   remote_script="remote-install.sh"
-  echo "==> ${remote} stopping team jobs and installing Slinky"
+  remote_args="$profile"
+  echo "==> ${remote} installing Slinky (${profile})"
 fi
-tar -C "${root}" -czf - slinky | ssh "${ssh_opts[@]}" "$remote" \
-  "rm -rf /tmp/slinky && tar -xzf - -C /tmp && bash /tmp/slinky/${remote_script}"
+tar -C "${root}" -czf - slinky cluster/kueue/queue_page.py | ssh "${ssh_opts[@]}" "$remote" \
+  "rm -rf /tmp/slinky /tmp/cluster && tar -xzf - -C /tmp && bash /tmp/slinky/${remote_script} ${remote_args}"

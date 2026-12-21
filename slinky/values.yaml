@@ -1,7 +1,6 @@
-# One slurmd pod takes every 1g.5gb slice. Slurm then divides those slices
-# across jobs. remote-install.sh replaces SLINKY_MIG_SLICES with the count
-# published on the ResourceSlice. AutoDetect names the GRES; a job asks
-# for --gres=gpu:1 and matches that name.
+# One slurmd pod asks for every 1g.5gb slice. It stays Pending while team
+# jobs hold those slices. remote-install.sh replaces SLINKY_MIG_SLICES with
+# the count on the ResourceSlice. AutoDetect names the GRES.
 configFiles:
   gres.conf: |
     AutoDetect=nvidia
