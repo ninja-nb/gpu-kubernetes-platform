@@ -10,7 +10,7 @@ Lambda bills a running on-demand instance until it is terminated. `shutdown` ins
 
 ## Run it from a clean checkout
 
-Clone the repository. Do not copy someone else's working tree. These files are gitignored and are different on every machine: `terraform/terraform.tfvars`, `terraform/terraform.tfstate` (and its backup), `terraform/dev.tfrc`, `cluster/kubeconfig`, `.venv/`, `gpu-kubernetes-platform-project-key.txt`, and `scripts/runme.sh`.
+Clone the repository. Do not copy someone else's working tree. These files are gitignored and are different on every machine: `terraform/terraform.tfvars`, `terraform/terraform.tfstate` (and its backup), `terraform/dev.tfrc`, `cluster/kubeconfig`, `.venv/`, `gpu-kubernetes-platform-project-key.txt`, and a local `scripts/runme.sh` if you keep one. `scripts/demo.sh` is the demo sequence. Export `LAMBDA_API_KEY` and `SSH_IDENTITY` before you run it.
 
 Run every command below from the repository root.
 
