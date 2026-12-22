@@ -243,6 +243,8 @@ docs/provisioning-flow.md           launch, driver, RKE2, queues, and Slinky
 docs/architecture.md                provider, cluster, and quota design
 docs/a100-mig.md                    seven-slice A100 run
 docs/troubleshooting.md             launch, GPU, and queue failures
+docs/slurm-troubleshooting.md       production Slurm failures
+docs/gpu-operator-troubleshooting.md production GPU Operator failures
 cluster/README.md                   install steps and pinned versions
 docs/getting-started.md             this runbook
 ```

@@ -66,4 +66,6 @@ Provisioning, RKE2, the GPU Operator, Kueue, Slinky, PyTorch jobs, the queue pag
 | Why the provider, the quotas, and the single node | [docs/architecture.md](docs/architecture.md) |
 | The A100 seven-slice run | [docs/a100-mig.md](docs/a100-mig.md) |
 | When a step fails | [docs/troubleshooting.md](docs/troubleshooting.md) |
+| Slurm production failures | [docs/slurm-troubleshooting.md](docs/slurm-troubleshooting.md) |
+| GPU Operator production failures | [docs/gpu-operator-troubleshooting.md](docs/gpu-operator-troubleshooting.md) |
 | The queue and job definitions | `cluster/kueue/` and `cluster/workloads/teams.yaml` |

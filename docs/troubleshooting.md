@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Lambda, Terraform, GPU, Kubernetes, and Kueue checks for the cluster `scripts/up.sh` installs. The runbook is [getting-started.md](getting-started.md).
+Lambda, Terraform, GPU, Kubernetes, and Kueue checks for the cluster `scripts/up.sh` installs. The runbook is [getting-started.md](getting-started.md). Production Slurm failures are in [slurm-troubleshooting.md](slurm-troubleshooting.md). Production GPU Operator failures are in [gpu-operator-troubleshooting.md](gpu-operator-troubleshooting.md).
 
 ## Terraform plan wants to launch and you did not mean to
 
