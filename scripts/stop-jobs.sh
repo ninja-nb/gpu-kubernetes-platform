@@ -38,5 +38,7 @@ ssh_opts=(
   -o ConnectTimeout=20
 )
 echo "==> ${remote} stopping ${1} jobs"
+# remote_script is chosen locally; it must expand before ssh.
+# shellcheck disable=SC2029
 tar -C "${root}" -czf - slinky | ssh "${ssh_opts[@]}" "$remote" \
   "rm -rf /tmp/slinky && tar -xzf - -C /tmp && bash /tmp/slinky/${remote_script}"
