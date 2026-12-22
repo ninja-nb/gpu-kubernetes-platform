@@ -3,7 +3,7 @@
 # Does not launch or terminate an instance, and does not uninstall Slurm or Kueue.
 #
 #   scripts/stop-jobs.sh batch   # stop the loader and delete the team Jobs
-#   scripts/stop-jobs.sh slurm   # scancel every Slurm job
+#   scripts/stop-jobs.sh slurm   # scancel every Slurm job and stop the worker
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

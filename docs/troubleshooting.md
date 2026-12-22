@@ -41,4 +41,4 @@ State holds the instance id, addresses, and user data. It does not need to hold 
 * A GPU container exits before its process starts: the operator does not install the container toolkit. Check the toolkit that `lambda-stack-24-04` already has on the host.
 * A team job stays pending: separate Kueue admission (`kubectl get workloads`) from the Kubernetes scheduler (`kubectl describe pod`).
 * A Kueue workload is never created: the job is missing `kueue.x-k8s.io/queue-name`.
-* The Slurm worker stays Pending while team jobs are running: that is the installed layout. `scripts/stop-jobs.sh batch` releases the GPU. `scripts/stop-jobs.sh slurm` cancels Slurm jobs and leaves the worker pod in place.
+* The Slurm worker stays Pending while team jobs are running: that is the installed layout. `scripts/stop-jobs.sh batch` releases the GPU so the worker can start. `scripts/stop-jobs.sh slurm` cancels Slurm jobs and stops the worker so the GPU is free again. The controller stays up.

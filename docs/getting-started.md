@@ -200,7 +200,7 @@ If this directory is gone while the instance is still running, terminate it from
 | `scripts/up.sh --mig` | Same path on a 1× A100 40 GB. Seven `1g.5gb` slices are created before RKE2 starts. Kueue admits 3, 2, and 2 |
 | `scripts/stop.sh` | Close local SSH sessions and `terraform destroy -auto-approve` |
 | `scripts/stop-jobs.sh batch` | Stop the queue loader and delete the team Jobs, so the Slurm worker can take the GPU |
-| `scripts/stop-jobs.sh slurm` | Cancel every Slurm job. Leaves the worker pod in place |
+| `scripts/stop-jobs.sh slurm` | Cancel every Slurm job and stop the worker so it releases the GPU. The controller stays up |
 | `scripts/deploy.sh` | Install RKE2 and the GPU Operator on the instance already in state |
 | `scripts/install-queues.sh` | Install Kueue and keep the three team jobs loaded |
 | `slinky/install.sh` | Install cert-manager, the Slurm operator, and the Slurm chart |

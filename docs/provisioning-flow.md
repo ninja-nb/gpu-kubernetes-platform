@@ -52,7 +52,7 @@ flowchart TD
     quota["Team A nominal quota: 1 GPU, 8 CPU, 48Gi. Teams B and C borrow only while A is idle"]
     submit["Three Jobs start suspended, each requests nvidia.com/gpu: 1"]
     admit["Kueue admits one workload. The scheduler places that pod on the GPU node"]
-    burn["Running job loads GPU, VRAM, CPU, 24Gi RAM, and Ethernet for 180s"]
+    burn["Running job loads GPU, VRAM, CPU, 24Gi RAM, and Ethernet for a random 10 to 15s"]
     charts["Guest agent samples every 5s into the Lambda Cloud console"]
     kueue --> ctrl
     ctrl -->|yes| quota --> submit --> admit --> burn --> charts
@@ -93,7 +93,7 @@ flowchart TD
 | Kubeconfig and tunnel | Laptop kubectl talks to `https://127.0.0.1:6443` through SSH. | Installer rewrites the server address and refuses a kubeconfig that still says `0.0.0.0`. |
 | `scripts/validate.sh` | One check after the cluster install, before queues. | `nvidia_smi=ok`, `node_ready=true`, `gpucluster_ready=true`, and `gpu_devices` at least 1. It does not read `node.status.allocatable`. It does not check Kueue or the jobs. |
 | Kueue | Team A owns the only GPU. B and C borrow it only when A is idle, so a second GPU job waits instead of being admitted. | Helm `--wait`, then a wait until `kueue-controller-manager` is available. The script then prints workloads and jobs. It does not fail if a job stays suspended. |
-| Team jobs | Each job runs for three minutes without sleeping between GPU steps, so the guest-agent samples stay busy. | Admission is Kueue clearing `suspend: true`. Placement is still the Kubernetes scheduler finding the node with a free GPU. Job success is the container log line `done steps=...`. |
+| Team jobs | Each job runs for a random 10 to 15 seconds without sleeping between GPU steps, so the guest-agent samples stay busy. | Admission is Kueue clearing `suspend: true`. Placement is still the Kubernetes scheduler finding the node with a free GPU. Job success is the container log line `done steps=...`. |
 | Slinky | Slurm on the same node, installed after the team jobs. cert-manager v1.21.2, slurm-operator 1.2.3, Slurm 26.05. | `slurm-controller-0` becomes Ready. `slurmd` stays Pending while a team job holds the GPU. The queue page shows `sinfo` and `squeue`. |
 
 ## MIG profile

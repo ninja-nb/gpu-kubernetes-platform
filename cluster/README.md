@@ -97,10 +97,10 @@ scripts/up.sh --yes --mig
 
 ```bash
 scripts/stop-jobs.sh batch   # stop the loader and delete the team Jobs
-scripts/stop-jobs.sh slurm   # cancel every Slurm job
+scripts/stop-jobs.sh slurm   # cancel every Slurm job and stop the worker
 ```
 
-`batch` lets the worker schedule. `slurm` clears the Slurm queue and leaves the worker pod in place, so the team jobs do not resume on their own. A finished Slurm job leaves `squeue`. The page shows a Slurm job while it is still running.
+`batch` lets the worker schedule. `slurm` cancels Slurm jobs and stops the worker, which releases the GPU. The controller stays up. The team jobs do not resume on their own. A finished Slurm job leaves `squeue`. The page shows a Slurm job while it is still running.
 
 When `up.sh` finishes it prints the public IP, the hourly price, and forwards the queue page to this machine. The page refreshes every 5 seconds:
 

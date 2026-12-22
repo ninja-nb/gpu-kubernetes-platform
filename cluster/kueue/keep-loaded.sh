@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Keep team A, B, and C jobs in the Kueue queues. One job runs for about three
-# minutes. The other two stay queued until that job finishes, then the next
+# Keep team A, B, and C jobs in the Kueue queues. One job runs for a random
+# 10 to 15 seconds. The other two stay queued until that job finishes, then the next
 # team starts. A new round is submitted only after nothing is running.
 # Pass --mig to resubmit a finished team while the other slices are still busy.
 # Only that team's document is applied. teams.yaml sets suspend: true on every
