@@ -171,8 +171,15 @@ echo "QUEUE DETAILS"
 echo "Open this address on this machine. It refreshes every 5 seconds and includes the Slurm queue:"
 echo "  http://127.0.0.1:9411"
 echo "Stop one kind of work without uninstalling the other:"
-echo "  scripts/stop-jobs.sh batch"
-echo "  scripts/stop-jobs.sh slurm"
+if [[ "$mig" -eq 1 ]]; then
+  echo "  bash scripts/demo.sh batch"
+  echo "  bash scripts/demo.sh stopbatch"
+  echo "  bash scripts/demo.sh slurm"
+  echo "  bash scripts/demo.sh stopslurm"
+else
+  echo "  scripts/stop-jobs.sh batch"
+  echo "  scripts/stop-jobs.sh slurm"
+fi
 echo "Lambda's default firewall allows inbound SSH only, so http://${ip}:9411 does not answer from the internet."
 echo
 if [[ "$mig" -eq 1 ]]; then

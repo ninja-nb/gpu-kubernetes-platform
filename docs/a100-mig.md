@@ -19,7 +19,7 @@ flowchart TD
   advertise["ResourceSlice lists 7 1g.5gb slices"]
   queues["Kueue quotas 3 plus 2 plus 2 slices"]
   jobs["10 jobs: 7 admitted, one waiter per team"]
-  slinky["Slinky worker stays Pending while the slices are held"]
+  slinky["Slinky worker stays unscheduled until demo.sh slurm"]
   stop["stop.sh terminates the instance"]
   preflight --> launch --> slices --> rke2 --> advertise --> queues --> jobs --> slinky --> stop
 ```
@@ -35,16 +35,16 @@ The sharing model changes from taking turns on one device to owning slices of on
 - Submission is one job past each share: team A gets `train-1` through `train-4`, and teams B and C get `train-1` through `train-3`. Kueue admits 3, 2, and 2. The last job in each namespace stays suspended. CPU and memory quota still cover that extra job, so it is waiting on the slice count.
 - [scripts/validate.sh](../scripts/validate.sh) waits until `nvidia-smi -L` lists MIG devices, the DRA kubelet plugin is ready, and a ResourceSlice lists 7 `gpu.nvidia.com` devices with `type=mig` and `profile=1g.5gb`. It does not read `node.status.allocatable`.
 
-The queue page already prints queues, workloads, jobs, and the Slurm queue. It shows 3, 2, and 2 admitted workloads, plus one pending workload in each queue. The Slurm worker stays Pending while those jobs hold the slices. The Lambda guest-agent charts still show one physical GPU. The proof is the seven running pods and a `vram_total` of about 5 GB in each log, not seven GPUs in the Lambda console. DCGM Exporter stays off, and `gpu-cluster` stays `notReady`.
+The queue page already prints queues, workloads, jobs, and the Slurm queue. It shows 3, 2, and 2 admitted workloads, plus one pending workload in each queue. The Slurm worker stays unscheduled until `bash scripts/demo.sh slurm`. The Lambda guest-agent charts still show one physical GPU. The proof is the seven running pods and a `vram_total` of about 5 GB in each log, not seven GPUs in the Lambda console. DCGM Exporter stays off, and `gpu-cluster` stays `notReady`.
 
 ## How a run works
 
 1. `instance-types` is filtered to rows with `gpus: 1`, an A100 40 GB `gpu_description` (SXM or PCIe), a non-empty `regions_with_capacity_available`, and enough host (at least 26 vCPUs and 160 GiB) for the seven admitted pods. H100, GH200, A10, 80 GB, and any multi-GPU row are dropped. If both A100 shapes have capacity, either is fine; pick the cheaper one. If none have capacity, stop. Nothing is launched.
-2. `terraform.tfvars` is set to that `name` and one region from that row. `scripts/up.sh --mig` lists types again and exits before the first apply if that type no longer has capacity in that region. A later run reuses the instance already in Terraform state and does not require the type to still show free capacity. Launch and terminate stay in the Go provider. No provider change.
+2. `terraform.tfvars` is set to that `name` and one region from that row. `bash scripts/demo.sh capacity` lists a usable row, and `bash scripts/demo.sh up` runs `scripts/up.sh --yes --mig`. That script lists types again and exits before the first apply if that type no longer has capacity in that region. A later run reuses the instance already in Terraform state and does not require the type to still show free capacity. Launch and terminate stay in the Go provider. No provider change. Export `LAMBDA_API_KEY` and `SSH_IDENTITY` before `demo.sh`.
 3. Install partitions the A100 into seven `1g.5gb` slices before RKE2 starts. The guest agent, `nvidia-persistenced`, and any Kubernetes process are stopped first, because the driver will not reset the GPU while a client has it open. Persistence mode is turned back on only after the seven slices exist, and only then does RKE2 start. Helm uses the MIG values and deploys a GPUCluster. A DeviceClass maps the `1g.5gb` slices to `nvidia.com/mig-1g.5gb`. The guest agent is started again only after seven of those slices are published. Jobs start after that.
 4. Kueue admits 3 jobs for team A, 2 for team B, and 2 for team C. The scheduler places those seven pods on the seven devices. `train-4` in team A and `train-3` in teams B and C stay suspended. Admitted counts are the share. The suspended job is past that share.
-5. Slinky installs after the team jobs. The Slurm worker asks for every `1g.5gb` slice and stays Pending while the seven admitted jobs hold them.
-6. On the queue page, admitted workloads are 3, 2, and 2, and each queue has one pending workload. When you have seen that, run `scripts/stop.sh`. Shutdown inside the guest does not stop billing. A short look is about $1.99 for the hour.
+5. Slinky installs after the team jobs. The Slurm worker asks for every `1g.5gb` slice and stays unscheduled until `bash scripts/demo.sh slurm`.
+6. On the queue page, admitted workloads are 3, 2, and 2, and each queue has one pending workload. `bash scripts/demo.sh batch` runs the team jobs. `stopbatch` stops them. `slurm` runs one Slurm job. `stopslurm` stops that worker. `bash scripts/demo.sh down` terminates the instance. Shutdown inside the guest does not stop billing. A short look is about $1.99 for the hour.
 
 ## What stays
 

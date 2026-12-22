@@ -2,7 +2,7 @@
 
 Runbook for a clean checkout. The short overview is the [repository README](../README.md).
 
-Single-node prototype of a GPU Kubernetes platform on [Lambda Cloud](https://docs.lambda.com/api/cloud). It provisions one GPU instance, installs RKE2 and the NVIDIA GPU Operator, keeps three Kueue team queues loaded with PyTorch jobs, and then installs Slinky. The Slurm worker stays Pending until those jobs release the GPU.
+Single-node prototype of a GPU Kubernetes platform on [Lambda Cloud](https://docs.lambda.com/api/cloud). It provisions one GPU instance, installs RKE2 and the NVIDIA GPU Operator, keeps three Kueue team queues loaded with PyTorch jobs, and then installs Slinky. The Slurm worker stays unscheduled until `bash scripts/demo.sh slurm`.
 
 This is not a highly available cluster. The first version is one GPU instance that can later gain worker nodes.
 
@@ -108,7 +108,7 @@ make test
 
 ### 6. Launch
 
-`scripts/up.sh` builds the provider if needed, launches one billed instance (or reuses the one already in state), installs RKE2 and the GPU Operator, checks the GPU, installs Kueue, then installs Slinky, and forwards the queue page to this machine. The Slurm worker stays Pending while a team job holds the GPU. The first run takes several minutes. The GPU Operator wait can take up to 15 minutes. Without `--yes`, Terraform asks you to type `yes` before apply.
+`scripts/up.sh` builds the provider if needed, launches one billed instance (or reuses the one already in state), installs RKE2 and the GPU Operator, checks the GPU, installs Kueue, then installs Slinky, and forwards the queue page to this machine. The Slurm worker stays unscheduled until `bash scripts/demo.sh slurm`. The first run takes several minutes. The GPU Operator wait can take up to 15 minutes. Without `--yes`, Terraform asks you to type `yes` before apply.
 
 ```bash
 export LAMBDA_API_KEY="..."
@@ -124,24 +124,32 @@ When it finishes it prints the public IP, the hourly price, and this address:
 http://127.0.0.1:9411
 ```
 
-Open that URL on this machine. It refreshes every 5 seconds and includes the Slurm queue. One team job is admitted. The other two stay queued. The Slurm worker stays Pending. Lambda's firewall allows inbound SSH only, so `http://<public-ip>:9411` does not answer from the internet.
+Open that URL on this machine. It refreshes every 5 seconds and includes the Slurm queue. One team job is admitted. The other two stay queued. The Slurm worker stays unscheduled until `bash scripts/demo.sh slurm`. Lambda's firewall allows inbound SSH only, so `http://<public-ip>:9411` does not answer from the internet.
 
 The load those jobs create is in the [Lambda Cloud console](https://cloud.lambda.ai/instances) for this instance. Guest-agent charts cover GPU, VRAM, CPU, memory, and Ethernet.
 
 ### A100 MIG
 
-`scripts/up.sh --mig` partitions one A100 40 GB into seven slices. Team A submits 4 jobs and teams B and C submit 3. Kueue admits 3, 2, and 2, and the extra job in each namespace stays suspended. It does not launch an A10, an H100, or a GH200.
+`scripts/demo.sh` is this run. It refuses to start unless `LAMBDA_API_KEY` and `SSH_IDENTITY` are set, and `SSH_IDENTITY` must be a file. `up` partitions one A100 40 GB into seven slices. Team A submits 4 jobs and teams B and C submit 3. Kueue admits 3, 2, and 2, and the extra job in each namespace stays suspended. It does not launch an A10, an H100, or a GH200.
 
-List candidates first. This does not launch an instance. Pick the cheaper row that has a region, and put that `name` and region in `terraform.tfvars`.
+Put the cheaper A100 type and region from `capacity` into `terraform.tfvars`, then:
 
 ```bash
-.venv/bin/python provisioning/lambda_api.py mig-capacity
-scripts/up.sh --mig
+export LAMBDA_API_KEY="..."
+export SSH_IDENTITY="$HOME/.ssh/your-lambda-key"
+bash scripts/demo.sh capacity
+bash scripts/demo.sh up
+bash scripts/demo.sh page
+bash scripts/demo.sh batch
+bash scripts/demo.sh stopbatch
+bash scripts/demo.sh slurm
+bash scripts/demo.sh stopslurm
+bash scripts/demo.sh down
 ```
 
-`up.sh --mig` calls `mig-check` before the first apply and exits if that type and region are not in the candidate list. A later run reuses the instance already in Terraform state.
+`capacity` does not launch an instance. `up` calls `scripts/up.sh --yes --mig` and reuses the instance already in Terraform state. `page` opens `http://127.0.0.1:9411`. `batch` stops the Slurm worker and starts the team jobs. `stopbatch` stops those jobs. `slurm` starts the worker and submits one 5-minute job. `stopslurm` cancels that job and stops the worker. `down` terminates the instance.
 
-On the instance, `nvidia-smi -L` lists one A100 and seven `MIG 1g.5gb` devices. Those seven slices are created before RKE2 starts. `kubectl` shows the DRA driver ready and seven `gpu.nvidia.com` devices with `profile=1g.5gb` on a ResourceSlice. Kueue admits 3, 2, and 2, and each running log reports a `vram_total` of about 5 GB. `gpu-cluster` stays `notReady` on that node. The Slurm worker stays Pending while the slices are held. The Lambda console still graphs one physical GPU. The same queue page is at `http://127.0.0.1:9411`. Run `scripts/stop.sh` when you have seen that. Details are in [a100-mig.md](a100-mig.md).
+On the instance, `nvidia-smi -L` lists one A100 and seven `MIG 1g.5gb` devices. Those seven slices are created before RKE2 starts. `kubectl` shows the DRA driver ready and seven `gpu.nvidia.com` devices with `profile=1g.5gb` on a ResourceSlice. Kueue admits 3, 2, and 2, and each running log reports a `vram_total` of about 5 GB. `gpu-cluster` stays `notReady` on that node. The Slurm worker stays unscheduled until `slurm`. The Lambda console still graphs one physical GPU. Details are in [a100-mig.md](a100-mig.md).
 
 ### Query the cluster
 
@@ -196,18 +204,23 @@ If this directory is gone while the instance is still running, terminate it from
 
 | Script | Effect |
 |---|---|
+| `scripts/demo.sh` | MIG demo. Requires `LAMBDA_API_KEY` and `SSH_IDENTITY`. Steps are `capacity`, `up`, `page`, `batch`, `stopbatch`, `slurm`, `stopslurm`, and `down` |
 | `scripts/up.sh` | Apply, install RKE2 and the GPU Operator, validate, load the queues, install Slinky, open the tunnel. Adds a billed instance when state is empty |
 | `scripts/up.sh --mig` | Same path on a 1× A100 40 GB. Seven `1g.5gb` slices are created before RKE2 starts. Kueue admits 3, 2, and 2 |
 | `scripts/stop.sh` | Close local SSH sessions and `terraform destroy -auto-approve` |
-| `scripts/stop-jobs.sh batch` | Stop the queue loader and delete the team Jobs, so the Slurm worker can take the GPU |
-| `scripts/stop-jobs.sh slurm` | Cancel every Slurm job and stop the worker so it releases the GPU. The controller stays up |
+| `scripts/demo.sh batch` | Stop the Slurm worker and start the team jobs |
+| `scripts/demo.sh stopbatch` | Stop the loader and delete the team Jobs |
+| `scripts/demo.sh slurm` | Start the Slurm worker and submit one 5-minute job |
+| `scripts/demo.sh stopslurm` | Cancel every Slurm job and stop the worker. The controller stays up |
+| `scripts/stop-jobs.sh batch` | Same stop as `demo.sh stopbatch`, without starting anything else |
+| `scripts/stop-jobs.sh slurm` | Same stop as `demo.sh stopslurm` |
 | `scripts/deploy.sh` | Install RKE2 and the GPU Operator on the instance already in state |
 | `scripts/install-queues.sh` | Install Kueue and keep the three team jobs loaded |
 | `slinky/install.sh` | Install cert-manager, the Slurm operator, and the Slurm chart |
 | `scripts/validate.sh` | Require `nvidia-smi`, a Ready node, a ready GPUCluster, and one GPU device on a ResourceSlice |
 | `scripts/destroy.sh` | Refuses to terminate. Use `scripts/stop.sh` |
 
-`driver.enabled` stays false. The Lambda image already has the NVIDIA driver, and it must be 580 or newer. ClusterPolicy, the device plugin, and the container toolkit stay off. Readiness is a ResourceSlice. Team A has the only GPU. Teams B and C borrow it when it is idle, so one job runs at a time. Finished jobs are submitted again. Slinky installs after that, and its worker stays Pending until the team jobs are gone.
+`driver.enabled` stays false. The Lambda image already has the NVIDIA driver, and it must be 580 or newer. ClusterPolicy, the device plugin, and the container toolkit stay off. Readiness is a ResourceSlice. Team A has the only GPU. Teams B and C borrow it when it is idle, so one job runs at a time. Finished jobs are submitted again. Slinky installs after that, and its worker stays unscheduled until `bash scripts/demo.sh slurm`.
 
 No official Terraform provider covers this API. [squat/lambda 0.1.3](https://registry.terraform.io/providers/squat/lambda/latest/docs) still defaults to `cloud.lambdalabs.com` and does not support `user_data`, image selection, or the adopt-or-terminate behavior here. Lifecycle is a small Go provider in `terraform/provider`.
 
@@ -220,6 +233,7 @@ terraform/modules/lambda-instance/  one GPU instance
 terraform/provider/                 Go provider
 cluster/                            RKE2, GPU Operator, Kueue, versions, and the queue page
 slinky/                             Slurm operator and the Slurm chart
+scripts/demo.sh                     MIG demo: capacity, up, batch, slurm, down
 scripts/up.sh                       apply, deploy, validate, queues, then Slinky
 scripts/stop.sh                     terraform destroy
 tests/api/                          mocked API and cluster install tests

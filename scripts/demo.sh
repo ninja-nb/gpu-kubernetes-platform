@@ -47,16 +47,17 @@ _demo_root() {
   cd "$_DEMO_ROOT"
 }
 
-_demo_key() {
+_demo_env() {
   if [[ -z "${LAMBDA_API_KEY:-}" ]]; then
     echo "error: export LAMBDA_API_KEY before running scripts/demo.sh" >&2
     exit 1
   fi
-}
-
-_demo_ssh_identity() {
-  if [[ -z "${SSH_IDENTITY:-}" || ! -f "$SSH_IDENTITY" ]]; then
+  if [[ -z "${SSH_IDENTITY:-}" ]]; then
     echo "error: export SSH_IDENTITY to the private key file registered with Lambda" >&2
+    exit 1
+  fi
+  if [[ ! -f "$SSH_IDENTITY" ]]; then
+    echo "error: SSH_IDENTITY is not a file: $SSH_IDENTITY" >&2
     exit 1
   fi
 }
@@ -78,14 +79,13 @@ _demo_k() {
 
 demo_capacity() {
   _demo_root
-  _demo_key
+  _demo_env
   .venv/bin/python provisioning/lambda_api.py mig-capacity
 }
 
 demo_up() {
   _demo_root
-  _demo_key
-  _demo_ssh_identity
+  _demo_env
   scripts/up.sh --yes --mig
 }
 
@@ -95,7 +95,7 @@ demo_page() {
 
 demo_batch() {
   _demo_root
-  _demo_ssh_identity
+  _demo_env
   echo "==> stop the Slurm worker so the team jobs can take the slices"
   scripts/stop-jobs.sh slurm
   echo "==> load team jobs"
@@ -122,7 +122,7 @@ demo_batch() {
 
 demo_release() {
   _demo_root
-  _demo_ssh_identity
+  _demo_env
   echo "==> stop the team jobs"
   scripts/stop-jobs.sh batch
   echo "==> team jobs after stopbatch"
@@ -134,7 +134,7 @@ demo_release() {
 
 demo_slurm() {
   _demo_root
-  _demo_ssh_identity
+  _demo_env
   echo "==> start the Slurm worker"
   # One remote script. Separate ssh arguments get joined and the remote shell
   # brace-expands the patch JSON, so the stopped selector was never removed.
@@ -192,18 +192,19 @@ EOF
 
 demo_cancel() {
   _demo_root
-  _demo_ssh_identity
+  _demo_env
   scripts/stop-jobs.sh slurm
 }
 
 demo_down() {
   _demo_root
-  _demo_key
+  _demo_env
   scripts/stop.sh
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   set -euo pipefail
+  _demo_env
   cmd="${1:-}"
   case "$cmd" in
     ""|help) demo ;;

@@ -4,7 +4,7 @@ RKE2, the NVIDIA GPU Operator, Kueue, and Slinky, installed over SSH onto the in
 
 ![From Terraform to the queue page](../docs/images/cluster-stack.png)
 
-Terraform launches one Lambda GPU. RKE2 runs on that machine. The GPU Operator publishes the card through DRA, as one GPU or as seven `1g.5gb` slices. Kueue admits the team jobs. Slinky runs Slurm on the same node, and its worker stays Pending until those jobs release the GPU. The queue page shows both.
+Terraform launches one Lambda GPU. RKE2 runs on that machine. The GPU Operator publishes the card through DRA, as one GPU or as seven `1g.5gb` slices. Kueue admits the team jobs. Slinky runs Slurm on the same node, and its worker stays unscheduled until `bash scripts/demo.sh slurm`. The queue page shows both.
 
 One GPU, one team at a time. Team A is admitted. Teams B and C stay queued.
 
@@ -84,23 +84,24 @@ One whole GPU, one team at a time. `--yes` skips the Terraform prompt. The first
 scripts/up.sh --yes
 ```
 
-One A100 40 GB, seven `1g.5gb` slices. List a type that has capacity first, put that type and region in `terraform.tfvars`, then:
+One A100 40 GB, seven `1g.5gb` slices. `scripts/demo.sh` runs that demo. It exits if `LAMBDA_API_KEY` or `SSH_IDENTITY` is missing.
 
 ```bash
-.venv/bin/python provisioning/lambda_api.py mig-capacity
-scripts/up.sh --yes --mig
+export LAMBDA_API_KEY="..."
+export SSH_IDENTITY="$HOME/.ssh/your-lambda-key"
+bash scripts/demo.sh capacity
+bash scripts/demo.sh up
+bash scripts/demo.sh page
+bash scripts/demo.sh batch
+bash scripts/demo.sh stopbatch
+bash scripts/demo.sh slurm
+bash scripts/demo.sh stopslurm
+bash scripts/demo.sh down
 ```
 
-`up.sh --mig` refuses a type that is not a 1× A100 40 GB with capacity. The host creates the seven slices before RKE2 starts. Team A submits four jobs and teams B and C submit three. Each asks for one `nvidia.com/mig-1g.5gb` slice, 1 CPU, and 4Gi. Kueue admits 3, 2, and 2.
+`capacity` lists a 1× A100 40 GB with capacity and does not launch. Put that type and region in `terraform.tfvars` before `up`. `up` is `scripts/up.sh --yes --mig`. The host creates the seven slices before RKE2 starts. Team A submits four jobs and teams B and C submit three. Each asks for one `nvidia.com/mig-1g.5gb` slice, 1 CPU, and 4Gi. Kueue admits 3, 2, and 2. The Slurm worker stays unscheduled until `slurm`.
 
-`scripts/up.sh` installs Slinky after the team jobs. The Slurm worker does not take the GPU while those jobs are running.
-
-```bash
-scripts/stop-jobs.sh batch   # stop the loader and delete the team Jobs
-scripts/stop-jobs.sh slurm   # cancel every Slurm job and stop the worker
-```
-
-`batch` lets the worker schedule. `slurm` cancels Slurm jobs and stops the worker, which releases the GPU. The controller stays up. The team jobs do not resume on their own. A finished Slurm job leaves `squeue`. The page shows a Slurm job while it is still running.
+`batch` stops the worker and starts the team jobs. `stopbatch` stops the loader and deletes those jobs. `slurm` starts the worker and submits one 5-minute job. `stopslurm` cancels Slurm jobs and stops the worker. The controller stays up. The team jobs do not resume on their own. A finished Slurm job leaves `squeue`. The page shows a Slurm job while it is still running.
 
 When `up.sh` finishes it prints the public IP, the hourly price, and forwards the queue page to this machine. The page refreshes every 5 seconds:
 

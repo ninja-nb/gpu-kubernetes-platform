@@ -1,6 +1,6 @@
 # Provisioning flow
 
-One billed Lambda instance on `lambda-stack-24-04`, the host NVIDIA driver left in place, RKE2 plus the GPU Operator over SSH, Kueue admitting one PyTorch job at a time, then Slinky. The Slurm worker stays Pending until the team jobs release the GPU.
+One billed Lambda instance on `lambda-stack-24-04`, the host NVIDIA driver left in place, RKE2 plus the GPU Operator over SSH, Kueue admitting one PyTorch job at a time, then Slinky. The Slurm worker stays unscheduled until `bash scripts/demo.sh slurm`.
 
 `scripts/deploy.sh` only uses an instance already in Terraform state. `scripts/destroy.sh` still refuses to terminate it.
 
@@ -62,7 +62,7 @@ flowchart TD
     cm["Helm install cert-manager v1.21.2"]
     slop["Helm install slurm-operator 1.2.3 and the CRD chart"]
     slchart["Helm install Slurm chart 1.2.3, Slurm 26.05"]
-    pending["slurmd stays Pending while the team jobs hold the GPU"]
+    pending["slurmd stays unscheduled until demo.sh slurm"]
     cm --> slop --> slchart --> pending
   end
 
@@ -94,10 +94,10 @@ flowchart TD
 | `scripts/validate.sh` | One check after the cluster install, before queues. | `nvidia_smi=ok`, `node_ready=true`, `gpucluster_ready=true`, and `gpu_devices` at least 1. It does not read `node.status.allocatable`. It does not check Kueue or the jobs. |
 | Kueue | Team A owns the only GPU. B and C borrow it only when A is idle, so a second GPU job waits instead of being admitted. | Helm `--wait`, then a wait until `kueue-controller-manager` is available. The script then prints workloads and jobs. It does not fail if a job stays suspended. |
 | Team jobs | Each job runs for a random 10 to 15 seconds without sleeping between GPU steps, so the guest-agent samples stay busy. | Admission is Kueue clearing `suspend: true`. Placement is still the Kubernetes scheduler finding the node with a free GPU. Job success is the container log line `done steps=...`. |
-| Slinky | Slurm on the same node, installed after the team jobs. cert-manager v1.21.2, slurm-operator 1.2.3, Slurm 26.05. | `slurm-controller-0` becomes Ready. `slurmd` stays Pending while a team job holds the GPU. The queue page shows `sinfo` and `squeue`. |
+| Slinky | Slurm on the same node, installed after the team jobs. cert-manager v1.21.2, slurm-operator 1.2.3, Slurm 26.05. | `slurm-controller-0` becomes Ready. `slurmd` stays unscheduled until `bash scripts/demo.sh slurm`. The queue page shows `sinfo` and `squeue`. |
 
 ## MIG profile
 
-`scripts/up.sh --mig` uses the same launch path, then a different GPU layout. Before RKE2 starts, the host creates seven `1g.5gb` slices. The operator values leave `driver.enabled: false`, leave ClusterPolicy off, and deploy the same GPUCluster. The device plugin, the container toolkit, and the MIG manager stay off. Nothing sets `nvidia.com/mig.config`. DCGM Exporter is off in `cluster/gpu-operator/values-mig.yaml`. `gpu-cluster` stays `notReady` because the validator looks for a `type=gpu` device. `validate.sh --mig` waits until `nvidia-smi -L` lists MIG devices, the DRA kubelet plugin is ready, and a ResourceSlice lists 7 `1g.5gb` slices. Slinky still installs after the team jobs. Its worker asks for every slice and stays Pending while those jobs hold them.
+`bash scripts/demo.sh up` runs `scripts/up.sh --yes --mig`. That uses the same launch path, then a different GPU layout. Before RKE2 starts, the host creates seven `1g.5gb` slices. The operator values leave `driver.enabled: false`, leave ClusterPolicy off, and deploy the same GPUCluster. The device plugin, the container toolkit, and the MIG manager stay off. Nothing sets `nvidia.com/mig.config`. DCGM Exporter is off in `cluster/gpu-operator/values-mig.yaml`. `gpu-cluster` stays `notReady` because the validator looks for a `type=gpu` device. `validate.sh --mig` waits until `nvidia-smi -L` lists MIG devices, the DRA kubelet plugin is ready, and a ResourceSlice lists 7 `1g.5gb` slices. Slinky still installs after the team jobs. Its worker asks for every slice and stays unscheduled until `bash scripts/demo.sh slurm`. Export `LAMBDA_API_KEY` and `SSH_IDENTITY` before `demo.sh`.
 
 Kueue then covers `nvidia.com/mig-1g.5gb` with nominal quotas 3, 2, and 2. Each job limit is one slice, 1 CPU, and 4Gi. Team A submits 4 jobs and teams B and C submit 3, so one job per team stays suspended on the slice quota. The container still sizes its extra tensor from `torch.cuda.mem_get_info()`. The plan is [a100-mig.md](a100-mig.md).

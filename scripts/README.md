@@ -10,9 +10,23 @@
 
 `install-queues.sh` installs Kueue and the three team jobs, then starts `cluster/kueue/keep-loaded.sh` on the instance. That loop deletes a finished team job and submits it again, so one job stays admitted and the other two stay queued. It also serves a read-only queue page on the instance at `127.0.0.1:9411`. Lambda does not accept public traffic on that port. Queue changes are appended to `/var/log/gpu-kubernetes-platform-load.log`.
 
-`up.sh --mig` is the A100 40 GB proof. Before the first apply it refuses any type that `mig-capacity` would not list. It creates seven `1g.5gb` slices before RKE2 starts, installs `cluster/gpu-operator/values-mig.yaml`, and waits until a ResourceSlice lists seven `gpu.nvidia.com` devices with `profile=1g.5gb`. The device plugin and the container toolkit stay off. DCGM Exporter is off, and `gpu-cluster` stays `notReady`. Team A submits four jobs and teams B and C submit three, so seven jobs run and one job per team stays suspended. Slinky still installs, and its worker stays Pending while those slices are held. `up.sh` without `--mig` is the whole-GPU path. When `terraform.tfvars` sets neither `image_family` nor `image_id`, apply uses `lambda-stack-24-04` so the host driver is 580 or newer.
+`up.sh --mig` is the A100 40 GB proof. Before the first apply it refuses any type that `mig-capacity` would not list. It creates seven `1g.5gb` slices before RKE2 starts, installs `cluster/gpu-operator/values-mig.yaml`, and waits until a ResourceSlice lists seven `gpu.nvidia.com` devices with `profile=1g.5gb`. The device plugin and the container toolkit stay off. DCGM Exporter is off, and `gpu-cluster` stays `notReady`. Team A submits four jobs and teams B and C submit three, so seven jobs run and one job per team stays suspended. Slinky still installs, and its worker stays unscheduled until `bash scripts/demo.sh slurm`. `up.sh` without `--mig` is the whole-GPU path. When `terraform.tfvars` sets neither `image_family` nor `image_id`, apply uses `lambda-stack-24-04` so the host driver is 580 or newer.
 
-`demo.sh` runs the MIG demo one step at a time: `capacity`, `up`, `page`, `batch`, `stopbatch`, `slurm`, `stopslurm`, and `down`. With no argument it prints that order. Export `LAMBDA_API_KEY` and `SSH_IDENTITY` first. It does not store either value.
+`demo.sh` runs the MIG demo one step at a time. It exits unless `LAMBDA_API_KEY` is set and `SSH_IDENTITY` is a key file. It does not store either value.
+
+```bash
+export LAMBDA_API_KEY="..."
+export SSH_IDENTITY="$HOME/.ssh/your-lambda-key"
+bash scripts/demo.sh
+bash scripts/demo.sh capacity
+bash scripts/demo.sh up
+bash scripts/demo.sh page
+bash scripts/demo.sh batch
+bash scripts/demo.sh stopbatch
+bash scripts/demo.sh slurm
+bash scripts/demo.sh stopslurm
+bash scripts/demo.sh down
+```
 
 `stop-jobs.sh batch` stops the queue loader and deletes the team Jobs. `stop-jobs.sh slurm` cancels every Slurm job and stops the worker so it releases the GPU. The controller stays up. Neither command uninstalls Kueue or Slinky, and neither launches or terminates an instance.
 
