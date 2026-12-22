@@ -1,5 +1,5 @@
-# One slurmd pod asks for the whole GPU. It stays Pending while a team
-# job holds nvidia.com/gpu. scripts/stop-jobs.sh batch releases that GPU.
+# One slurmd pod asks for the whole GPU. It stays unscheduled until the
+# slurm step clears the stopped selector.
 configFiles:
   gres.conf: |
     AutoDetect=nvidia
@@ -13,6 +13,12 @@ controller:
 nodesets:
   gpu:
     scalingMode: DaemonSet
+    # DaemonSet mode ignores replicas. This selector matches no node, so the
+    # worker does not take the GPU while a team job is running.
+    podSpec:
+      nodeSelector:
+        kubernetes.io/os: linux
+        gpu-kubernetes-platform/slurm-worker: stopped
     slurmd:
       resources:
         limits:

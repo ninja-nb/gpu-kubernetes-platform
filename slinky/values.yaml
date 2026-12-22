@@ -1,6 +1,6 @@
-# One slurmd pod asks for every 1g.5gb slice. It stays Pending while team
-# jobs hold those slices. remote-install.sh replaces SLINKY_MIG_SLICES with
-# the count on the ResourceSlice. AutoDetect names the GRES.
+# One slurmd pod asks for every 1g.5gb slice. It stays unscheduled until
+# the slurm step clears the stopped selector. remote-install.sh replaces
+# SLINKY_MIG_SLICES with the count on the ResourceSlice. AutoDetect names the GRES.
 configFiles:
   gres.conf: |
     AutoDetect=nvidia
@@ -14,6 +14,12 @@ controller:
 nodesets:
   mig:
     scalingMode: DaemonSet
+    # DaemonSet mode ignores replicas. This selector matches no node, so the
+    # worker does not take the slices while the team jobs are running.
+    podSpec:
+      nodeSelector:
+        kubernetes.io/os: linux
+        gpu-kubernetes-platform/slurm-worker: stopped
     slurmd:
       resources:
         limits:
